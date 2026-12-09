@@ -46,7 +46,7 @@
 
 ## 📥 Installation (`arm64-v8a` Only)
 
-1. Open [**Releases**](https://github.com/unseenphoton/MKV-Studio-Ultimate/releases) and download **`MKV Studio_1.0-alpha2.6`** (rename to `MKV Studio_1.0-alpha2.6.apk` if your device prompts for an extension).
+1. Open [**Releases**](https://github.com/unseenphoton/MKV-Studio-Ultimate/releases) and download **`MKV Studio_1.0-alpha2.6`**
 2. Allow **Install from unknown apps** when prompted by Android and install the app.
 3. Grant media/storage permissions when asked.
 
