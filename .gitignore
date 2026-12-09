@@ -1,0 +1,17 @@
+# Gradle & build outputs
+.gradle/
+build/
+**/build/
+local.properties
+
+# IDE & editor files
+.idea/
+*.iml
+.DS_Store
+
+# Android / Kotlin temporary artifacts
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab

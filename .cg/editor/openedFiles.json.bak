@@ -1,0 +1,21 @@
+{
+  "allFiles": [
+    {
+      "file": "/storage/emulated/0/CodeOnTheGoProjects/MKV Studio/settings.gradle.kts",
+      "selection": {
+        "end": {
+          "column": 15,
+          "index": 292,
+          "line": 15
+        },
+        "start": {
+          "column": 15,
+          "index": 292,
+          "line": 15
+        }
+      }
+    }
+  ],
+  "projectPath": "/storage/emulated/0/CodeOnTheGoProjects/MKV Studio",
+  "selectedFile": "/storage/emulated/0/CodeOnTheGoProjects/MKV Studio/settings.gradle.kts"
+}
