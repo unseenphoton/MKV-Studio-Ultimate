@@ -1,21 +1,13 @@
-# MKV Studio Ultimate v1.12.17
+# MKV Studio Ultimate v1.20 — Stable Long-Term Update
 
 ## Highlights
-- Universal import for video, audio, subtitles, and attachments — standalone `.srt` now imports, repairs, and muxes correctly (stays SRT in MKV).
-- No forced video re-encode: stream copy stays copy unless you change codec or use crop/mirror; original FPS is preserved on re-encodes.
-- Faster encodes on this FFmpeg build (no libx264/libx265): fastest available encoder with realtime/fast presets.
-- Website-style language picker: type to replace/search, scroll everything, pinned + recent + common languages.
-- Queue controls everywhere: remove one source/track/batch item, swipe/handle delete with confirmation, drag-to-reorder.
-- Premium feel: refined type, animated tabs, haptics, random splash, optional Modern Glass, long-press icon tooltips.
-- Logs: search/filter, select partial text, copy selected/all, export filtered logs.
-- Better phone/tablet/landscape layouts.
+- **New About section** (ⓘ top bar): app identity with logo, version & channel info, GitHub / Releases / Developer links, and a full **Features** showcase of everything the app can do.
+- **In-app update notifications**: the app checks GitHub for a newer release when you open About — if one exists you get a "New version available" card with a direct link. No more manual repo checking.
+- **Phone portrait, seriously compact**: compact-phone detection widened so common devices trigger it, ~15% density scaling on phones (text stays readable — only spacing, chips and controls shrink), tighter paddings everywhere, and a slimmer 52 dp app bar. Tablet layout is untouched.
+- All 1.12.17 strengths carried forward: universal import & SRT repair, no forced re-encode (codec change or crop/mirror required), FPS preserved, website-style language picker, drag-reorder, swipe-delete with confirmation, safe multi-file queue, premium glass themes.
 
-## Fixed
-- Standalone SRT “Invalid data” failures killing whole muxes.
-- Language-search letters disappearing.
-- Clear-queue crashes and stale async import results.
-- Scroll dead zones caused by card gesture detectors.
-- Dead move up/down buttons.
+## Version
+- versionName: **1.20** · versionCode: **198** · Channel: **stable (long-term)**
 
 ## Install
 Download the arm64-v8a APK below, allow installs from unknown apps if prompted, and install over the previous build.
