@@ -10,7 +10,12 @@ data class AttachmentItem(
     val mimeType: String,
     val isCoverArt: Boolean = false
 )
-data class ChapterItem(var startTime: String, var endTime: String, var title: String)
+data class ChapterItem(
+    var startTime: String,
+    var endTime: String,
+    var title: String,
+    val uid: String = UUID.randomUUID().toString()
+)
 data class MoreInfoItem(var target: String, var key: String, var value: String)
 data class TaskLogEntry(
     val timestamp: String,
@@ -40,6 +45,10 @@ data class MediaTrack(
     var cropX: String = "0",
     var cropY: String = "0",
     var targetCodec: String = "copy",
+    var sourceFrameRate: String = "",
+    var frameRateMode: String = "Original",
+    var sourceWidth: Int = 0,
+    var sourceHeight: Int = 0,
     var isSelected: Boolean = true,
     var isEnabled: Boolean = true,
     var isDefault: Boolean = false,
