@@ -5,12 +5,19 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
@@ -31,6 +38,8 @@ fun InspectConsoleTab(
     onStatusChange: (String) -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val clipboard = LocalClipboardManager.current
     var selectedFileIdx by remember { mutableStateOf(0) }
     var showRawJson by remember { mutableStateOf(false) }
@@ -150,10 +159,10 @@ fun InspectConsoleTab(
                         color = MaterialTheme.colorScheme.primary
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(newInfoTarget, { newInfoTarget = it }, label = { Text("Target (global/s:0)") }, modifier = Modifier.weight(1f), singleLine = true)
-                        OutlinedTextField(newInfoKey, { newInfoKey = it }, label = { Text("Info Key") }, modifier = Modifier.weight(1f), singleLine = true)
+                        OutlinedTextField(newInfoTarget, { newInfoTarget = it }, label = { Text("Target (global/s:0)") }, modifier = Modifier.weight(1f), trailingIcon = { if (newInfoTarget.isNotEmpty()) IconButton(onClick = { newInfoTarget = "" }) { Icon(imageVector = Icons.Rounded.Clear, contentDescription = "Clear field") } }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next), keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }, onDone = { focusManager.clearFocus(); keyboardController?.hide() }))
+                        OutlinedTextField(newInfoKey, { newInfoKey = it }, label = { Text("Info Key") }, modifier = Modifier.weight(1f), trailingIcon = { if (newInfoKey.isNotEmpty()) IconButton(onClick = { newInfoKey = "" }) { Icon(imageVector = Icons.Rounded.Clear, contentDescription = "Clear field") } }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next), keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }, onDone = { focusManager.clearFocus(); keyboardController?.hide() }))
                     }
-                    OutlinedTextField(newInfoValue, { newInfoValue = it }, label = { Text("Info Value") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedTextField(newInfoValue, { newInfoValue = it }, label = { Text("Info Value") }, modifier = Modifier.fillMaxWidth(), trailingIcon = { if (newInfoValue.isNotEmpty()) IconButton(onClick = { newInfoValue = "" }) { Icon(imageVector = Icons.Rounded.Clear, contentDescription = "Clear field") } }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next), keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }, onDone = { focusManager.clearFocus(); keyboardController?.hide() }))
                     FilledTonalButton(
                         onClick = {
                             if (newInfoKey.isNotBlank()) {
@@ -184,11 +193,23 @@ fun InspectConsoleTab(
                         OutlinedTextField(
                             value = item.value,
                             onValueChange = { moreInfo[idx] = item.copy(value = it) },
+                            trailingIcon = {
+                                if (item.value.isNotEmpty()) {
+                                    IconButton(onClick = { moreInfo[idx] = item.copy(value = "") }) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Clear,
+                                            contentDescription = "Clear field"
+                                        )
+                                    }
+                                }
+                            },
                             modifier = Modifier.fillMaxWidth(),
-                            singleLine = true
+                            singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                        keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }, onDone = { focusManager.clearFocus(); keyboardController?.hide() }),
                         )
                     }
-                    IconButton(onClick = { moreInfo.removeAt(idx) }) {
+                    IconButton(onClick = { if (idx in moreInfo.indices) moreInfo.removeAt(idx) }) {
                         Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete More Info")
                     }
                 }
