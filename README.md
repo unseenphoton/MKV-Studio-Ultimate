@@ -1,5 +1,7 @@
 <div align="center">
 
+![MKV Studio Ultimate Banner](screenshots/banner.png)
+
 # 🎬 MKV Studio Ultimate
 
 ### 🚀 The Android media studio that does it all — mux, tag, split, extract, merge & inspect, with modern FFmpeg in your pocket.
