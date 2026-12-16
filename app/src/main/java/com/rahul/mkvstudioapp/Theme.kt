@@ -325,11 +325,12 @@ fun isWideLayout(): Boolean {
 
 /** Short landscape (phones rotated / tablets short height): tighter
  *  list padding so more cards fit on screen at once. */
-/** Compact phone portrait: narrow width OR short height. */
+/** Compact phone portrait: narrow width OR short height.
+ *  450dp covers common 360-412dp phones (1080px screens). */
 @Composable
 fun isCompactPhone(): Boolean {
     val cfg = androidx.compose.ui.platform.LocalConfiguration.current
-    return cfg.screenWidthDp < 380 ||
+    return cfg.screenWidthDp < 450 ||
         (cfg.screenWidthDp < 600 && cfg.screenHeightDp < 700)
 }
 
@@ -529,7 +530,7 @@ fun ThemeAppearanceSelector(
                         count = AppThemeMode.entries.size
                     ),
                     label = {
-                        val narrow = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 380
+                        val narrow = isCompactPhone()
                         Text(
                             text = mode.label,
                             maxLines = 1,
@@ -640,9 +641,7 @@ fun ThemeAppearanceSelector(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            val accentCols = if (
-                androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 380
-            ) 3 else 4
+val accentCols = if (isCompactPhone()) 3 else 4
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
