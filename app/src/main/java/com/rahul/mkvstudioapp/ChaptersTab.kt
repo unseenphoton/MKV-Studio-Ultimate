@@ -223,10 +223,11 @@ fun ChaptersTab(
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Rounded.Bookmarks, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Text("Chapter Editor & Generator", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text("Chapter Editor & Generator", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilledTonalButton(
+                            modifier = Modifier.weight(1f),
                             onClick = {
                                 val last = chapters.lastOrNull()?.endTime ?: "00:00:00.000"
                                 chapters.add(ChapterItem(last, last, "Chapter ${chapters.size + 1}"))
@@ -237,6 +238,7 @@ fun ChaptersTab(
                             Text("Add")
                         }
                         OutlinedButton(
+                            modifier = Modifier.weight(1f),
                             onClick = {
                                 val mins = intervalMins.toIntOrNull() ?: 5
                                 val count = totalChapters.toIntOrNull() ?: 12
@@ -254,7 +256,7 @@ fun ChaptersTab(
                         ) {
                             Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Auto-Generate")
+                            Text("Auto-Generate", maxLines = 1, softWrap = false)
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -271,7 +273,7 @@ fun ChaptersTab(
                         ) {
                             Icon(Icons.Rounded.Sort, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Sort by Start")
+                            Text("Sort by Start", maxLines = 1, softWrap = false)
                         }
                         OutlinedButton(
                             onClick = {
@@ -284,7 +286,7 @@ fun ChaptersTab(
                         ) {
                             Icon(Icons.Rounded.SwapVert, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Reverse")
+                            Text("Reverse", maxLines = 1, softWrap = false)
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -295,7 +297,7 @@ fun ChaptersTab(
                         ) {
                             Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Import")
+                            Text("Import", maxLines = 1, softWrap = false)
                         }
                         OutlinedButton(
                             onClick = {
@@ -313,7 +315,7 @@ fun ChaptersTab(
                         ) {
                             Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Export")
+                            Text("Export", maxLines = 1, softWrap = false)
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
