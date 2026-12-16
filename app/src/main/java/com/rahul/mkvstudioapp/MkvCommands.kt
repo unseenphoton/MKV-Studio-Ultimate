@@ -51,6 +51,126 @@ private fun streamTypeSpecifier(type: String): String = when (type.lowercase(Loc
     else -> "s"
 }
 
+
+// ---------------------------------------------------------------------
+// Encoder availability (this ffmpeg build has NO libx264/libx265 --
+// GPL encoders are disabled, see "Unknown encoder 'libx264'").
+// We probe `ffmpeg -encoders` once and pick the best REGISTERED
+// encoder for the target container instead of hardcoding libx264.
+private var cachedEncoders: Set<String>? = null
+
+fun availableEncoders(): Set<String> {
+    cachedEncoders?.let { return it }
+    val found = mutableSetOf<String>()
+    try {
+        val out = com.arthenica.ffmpegkit.FFmpegKit.execute("-hide_banner -encoders").output ?: ""
+        out.lineSequence().forEach { line ->
+            val parts = line.trim().split(Regex("\\s+"))
+            if (parts.size >= 2 && parts[0].length == 6 && parts[0].all { it == 'V' || it == 'A' || it == 'S' || it == 'F' || it == 'D' || it == 'C' || it == 'T' || it == 'I' || it == 'L' || it == '-' }) {
+                found.add(parts[1])
+            }
+        }
+    } catch (_: Exception) {
+    }
+    // Fallback knowledge for this build if probing failed.
+    if (found.isEmpty()) {
+        found.addAll(listOf("h264_mediacodec", "libopenh264", "libvpx-vp9", "libaom-av1", "libopus", "aac", "mpeg4", "mjpeg"))
+    }
+    cachedEncoders = found
+    return found
+}
+
+private fun encAvailable(name: String): Boolean = availableEncoders().contains(name)
+
+/**
+ * FASTEST available video encoder for [outExt].
+ * Order matters for speed on a phone:
+ *  1. Hardware MediaCodec H264/HEVC (near-realtime, this build has
+ *     --enable-mediacodec) -- ~100x faster than software VP9.
+ *  2. libx264/265 veryfast (other builds only; absent here).
+ *  3. libopenh264 (software but much faster than VP9/AV1).
+ *  4. libvpx-vp9 / libaom-av1 (slowest -- only if nothing faster).
+ *  5. mpeg4 (last resort, poor quality).
+ * WebM output must be VP9/VP8, so mediacodec is skipped there.
+ */
+fun bestVideoEncoder(outExt: String): String {
+    val ext = outExt.lowercase(Locale.US).trimStart('.')
+    val prefs = when (ext) {
+        "webm" -> listOf("libvpx-vp9", "libvpx-vp8", "libaom-av1", "mpeg4")
+        "mp4", "mov", "m4v", "mkv", "ts" -> listOf(
+            "libx264", "h264_mediacodec", "hevc_mediacodec",
+            "libopenh264", "libvpx-vp9", "libaom-av1", "mpeg4"
+        )
+        else -> listOf(
+            "libx264", "h264_mediacodec", "hevc_mediacodec",
+            "libopenh264", "libvpx-vp9", "libaom-av1", "mpeg4"
+        )
+    }
+    // NOTE: libx264 first for OTHER builds (preset veryfast below);
+    // on this build it is absent so mediacodec/openh264 win next.
+    return prefs.firstOrNull { encAvailable(it) } ?: "libopenh264"
+}
+
+/**
+ * Fast encode options for [codec] (stream-specifier applied by caller).
+ * Defaults (VP9 "good" preset, AV1 default) are extremely slow on
+ * phone CPUs; these realtime settings are typically 5-20x faster
+ * with acceptable quality loss for a muxing tool.
+ */
+fun videoEncodeOptions(codec: String): List<String> {
+    val c = codec.trim().lowercase(Locale.US)
+    return when {
+        c.contains("vpx") || c.contains("vp9") || c.contains("vp8") -> listOf(
+            "-deadline", "realtime", "-cpu-used", "5", "-row-mt", "1", "-threads", "0"
+        )
+        c.contains("aom") || c.contains("av1") -> listOf(
+            "-cpu-used", "8", "-row-mt", "1", "-threads", "0", "-lag-in-frames", "0",
+            "-strict", "-2"
+        )
+        c.contains("x264") -> listOf("-preset", "veryfast", "-threads", "0")
+        c.contains("x265") -> listOf("-preset", "veryfast", "-threads", "0")
+        c.contains("openh264") -> listOf("-threads", "0")
+        c.contains("mediacodec") -> emptyList() // hardware: already fast
+        else -> listOf("-threads", "0")
+    }
+}
+
+/** videoEncodeOptions with a stream specifier (e.g. "-preset:v:0"). */
+fun videoEncodeOptionsFor(codec: String, streamSelector: String): List<String> {
+    val opts = videoEncodeOptions(codec)
+    if (opts.isEmpty()) return emptyList()
+    val out = mutableListOf<String>()
+    var i = 0
+    while (i < opts.size) {
+        val flag = opts[i]
+        // -strict is global (no specifier allowed on some builds)
+        if (flag == "-strict") {
+            out.add(flag)
+            if (i + 1 < opts.size) out.add(opts[i + 1])
+            i += 2
+            continue
+        }
+        out.add("$flag:$streamSelector")
+        if (i + 1 < opts.size) out.add(opts[i + 1])
+        i += 2
+    }
+    return out
+}
+
+/** Maps a user-picked codec to an available one (libx264/265 may not exist). */
+fun resolveVideoCodec(picked: String, outExt: String): String {
+    val p = picked.trim().lowercase(Locale.US).ifBlank { "copy" }
+    if (p == "copy") return "copy"
+    if (encAvailable(p)) return p
+    return when {
+        p.contains("265") || p.contains("hevc") ->
+            listOf("libx265", "libvpx-vp9", "libaom-av1").firstOrNull { encAvailable(it) } ?: bestVideoEncoder(outExt)
+        p.contains("vp9") || p.contains("vpx") || p.contains("webm") ->
+            listOf("libvpx-vp9", "libaom-av1").firstOrNull { encAvailable(it) } ?: bestVideoEncoder(outExt)
+        else -> bestVideoEncoder(outExt) // libx264 and anything else
+    }
+}
+
 private fun containerMuxerFlag(outFile: File): List<String> {
     val ext = outFile.extension.lowercase(Locale.US)
     return when (ext) {
@@ -144,7 +264,36 @@ private fun buildOggPictureBlockBase64(att: AttachmentItem): String? {
     return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
 }
 
-private fun buildVideoFilterChain(track: MediaTrack): String? {
+/**
+ * HARD RULE (user-requested): video is re-encoded ONLY when the user
+ * explicitly changed the target codec away from Copy, or explicitly
+ * enabled a pixel filter (mirror/crop). Everything else -- language,
+ * title, flags, delay, metadata -- is stream copy. Returns the
+ * effective codec name actually written to the command.
+ */
+fun trackWillReencode(track: MediaTrack): Boolean {
+    if (track.type.equals("video", true) &&
+        !track.details.contains("attached pic", true)) {
+        val codec = track.targetCodec.trim().lowercase(Locale.US)
+        if (codec.isNotEmpty() && codec != "copy") return true
+        val hasUserFilter = track.mirrorMode != "None" ||
+            (track.cropEnabled && track.cropW.isNotBlank() && track.cropH.isNotBlank())
+        if (hasUserFilter) return true
+    }
+    if (track.type.equals("audio", true)) {
+        val codec = track.targetCodec.trim().lowercase(Locale.US)
+        if (codec.isNotEmpty() && codec != "copy") return true
+        if ((track.pitchSemitones.trim().toDoubleOrNull() ?: 0.0) != 0.0) return true
+    }
+    return false
+}
+
+private fun buildVideoFilterChain(track: MediaTrack, preserveFps: Boolean): String? {
+    // NOTE: keep the fps= pin OUT of this chain. Adding it alone forced
+    // decode+re-encode on plain Copy muxes (the speed regression). The
+    // caller prepends fps ONLY when a real re-encode happens (mirror/
+    // crop filters or a non-copy codec). No user filters + copy -> null
+    // -> pure stream copy (original speed, original fps packets kept).
     val filters = mutableListOf<String>()
     when (track.mirrorMode) {
         "Horizontal" -> filters.add("hflip")
@@ -235,11 +384,35 @@ fun buildMuxCommandList(
 
     val primaryInputIdx = files.firstOrNull()?.index ?: 0
 
-    files.forEach { f ->
+    // Only open inputs that actually contribute a selected track.
+    // Opening an unmapped standalone file (e.g. a broken .srt) makes
+    // ffmpeg abort the WHOLE mux before mapping anything.
+    val inputsToOpen = files.filter { f ->
+        selectedTracks.any { it.fileIndex == f.index }
+    }
+    val openInputs = if (inputsToOpen.isEmpty()) files else inputsToOpen
+    openInputs.forEach { f ->
         fileDelaySec[f.index]?.let { offsetSec ->
             cmd.addAll(listOf("-itsoffset", String.format(Locale.US, "%.3f", offsetSec)))
         }
-        cmd.addAll(listOf("-i", f.cacheFile.absolutePath))
+        // Repair stale/restored subtitle inputs at mux time: queues
+        // restored from an older session still reference the RAW .srt
+        // cache file (no ".clean."), which ffmpeg's strict demuxer
+        // rejects ("Invalid data...") and aborts the whole mux.
+        // Normalising here covers them without forcing a re-import.
+        val inputPath = if (isSubtitleFileName(f.name) &&
+            !f.cacheFile.name.contains(".clean.")
+        ) {
+            try {
+                normalizeSubtitleFile(f.cacheFile)?.absolutePath
+                    ?: f.cacheFile.absolutePath
+            } catch (_: Exception) {
+                f.cacheFile.absolutePath
+            }
+        } else {
+            f.cacheFile.absolutePath
+        }
+        cmd.addAll(listOf("-i", inputPath))
     }
 
     val nextInputStartIdx = (files.maxOfOrNull { it.index } ?: -1) + 1
@@ -264,6 +437,7 @@ fun buildMuxCommandList(
     val dispositionArgs = mutableListOf<String>()
     val metadataArgs = mutableListOf<String>()
     val filterArgs = mutableListOf<String>()
+    val rateArgs = mutableListOf<String>()
 
     selectedTracks.forEach { t ->
         cmd.addAll(listOf("-map", "${t.fileIndex}:${t.streamIndex}"))
@@ -273,18 +447,45 @@ fun buildMuxCommandList(
         typeCounters[spec] = outTypeIdx + 1
         val streamSelector = "$spec:$outTypeIdx"
 
-        var chosenCodec = t.targetCodec.trim().ifBlank { "copy" }
+        var chosenCodec = resolveVideoCodec(t.targetCodec, outExt)
 
         if (isMatroskaOut && spec == "s" && t.codec.equals("mov_text", ignoreCase = true) && chosenCodec.equals("copy", true)) {
             chosenCodec = "ass"
         }
+        // MP4/MOV cannot carry srt/ass/webvtt as-is: convert to mov_text.
+        // (External .srt imported as a subtitle track lands here.)
+        if (!isMatroskaOut && spec == "s" && outExt in listOf("mp4", "mov", "m4v") &&
+            chosenCodec.equals("copy", true) &&
+            t.codec.lowercase(Locale.US) in listOf("subrip", "ass", "ssa", "webvtt", "text")
+        ) {
+            chosenCodec = "mov_text"
+        }
 
         if (spec == "v") {
-            val vf = buildVideoFilterChain(t)
-            if (vf != null) {
-                filterArgs.addAll(listOf("-vf:$streamSelector", vf))
-                if (chosenCodec.equals("copy", true)) chosenCodec = "libx264"
+            val preserveFps = preserveOriginalFps(t)
+            val isAttachedPic = t.details.contains("attached pic", ignoreCase = true)
+            val userFilters = if (isAttachedPic) null else buildVideoFilterChain(t, preserveFps)
+            val willReencode = trackWillReencode(t)
+            if (userFilters != null) {
+                // Real filter (crop/mirror) -> re-encode required. Pin the
+                // ORIGINAL fps inside the chain so filtering cannot fall
+                // back to ffmpeg's default 30 fps CFR conversion.
+                val fpsPin = if (preserveFps) fpsFilterForTrack(t) else null
+                val chain = listOfNotNull(fpsPin, userFilters).joinToString(",")
+                filterArgs.addAll(listOf("-vf:$streamSelector", chain))
+                if (chosenCodec.equals("copy", true)) chosenCodec = bestVideoEncoder(outExt)
+            } else if (willReencode && preserveFps) {
+                // Re-encode without filters: keep original timestamps
+                // (passthrough = no dup/drop, no CFR conversion) and
+                // state the source rate explicitly. Bare -r with default
+                // vsync cfr is what flattened output to 30 fps.
+                rateArgs.addAll(listOf("-fps_mode:$streamSelector", "passthrough"))
+                fpsOutputRateForTrack(t)?.let { rate ->
+                    rateArgs.addAll(listOf("-r:$streamSelector", rate))
+                }
             }
+            // else: Copy + no filters -> stream copy. Instant, and the
+            // original packets/timestamps/fps are preserved verbatim.
         } else if (spec == "a") {
             val af = buildPitchFilterChain(t.pitchSemitones)
             if (af != null) {
@@ -296,6 +497,9 @@ fun buildMuxCommandList(
         }
 
         codecOverrides.addAll(listOf("-c:$streamSelector", chosenCodec))
+        if (spec == "v" && !chosenCodec.equals("copy", true)) {
+            codecOverrides.addAll(videoEncodeOptionsFor(chosenCodec, streamSelector))
+        }
 
         if (t.trackId.isNotBlank()) {
             metadataArgs.addAll(listOf("-metadata:s:$streamSelector", "track_id=${t.trackId.trim()}"))
@@ -387,6 +591,7 @@ fun buildMuxCommandList(
     }
 
     cmd.addAll(filterArgs)
+    cmd.addAll(rateArgs)
     cmd.addAll(codecOverrides)
     cmd.addAll(metadataArgs)
     cmd.addAll(dispositionArgs)
