@@ -13,8 +13,8 @@ android {
         applicationId = "com.rahul.mkvstudioapp"
         minSdk = 24
         targetSdk = 35
-        versionCode = 103
-        versionName = "1.0-alpha2.6"
+        versionCode = 166
+        versionName = "1.12.17"
     }
 
     buildTypes {
