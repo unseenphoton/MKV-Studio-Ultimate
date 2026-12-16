@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CallSplit
+import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -20,6 +21,12 @@ import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -727,32 +734,33 @@ private fun buildExtractAttempts(
 
     val mkvTarget = outWithExt("mkv")
     val mp4Target = outWithExt("mp4")
+    // Re-encoded extracts must keep the ORIGINAL fps, not ffmpeg's 30 fps default.
+    val extractFpsFilter = if (mode == "copy") null else fpsFilterForTrack(track)
+    val extractRate = if (mode == "copy") null else fpsOutputRateForTrack(track)
+    fun videoExtractArgs(target: File, format: String): List<String> = buildList {
+        addAll(listOf("-i", srcFile.absolutePath, "-map", mapSpec, "-an", "-sn"))
+        if (extractFpsFilter != null) {
+            addAll(listOf("-vf", extractFpsFilter))
+        } else if (extractRate != null) {
+            addAll(listOf("-r", extractRate))
+        }
+        val enc = if (mode == "copy") "copy" else bestVideoEncoder(target.extension)
+        addAll(listOf("-c:v", enc))
+        if (enc != "copy") addAll(videoEncodeOptions(enc))
+        addAll(listOf("-f", format, "-y", target.absolutePath))
+    }
     videoAttempts.add(
         ExtractAttempt(
             extension = "mkv",
             outputFile = mkvTarget,
-            args = listOf(
-                "-i", srcFile.absolutePath,
-                "-map", mapSpec,
-                "-an", "-sn",
-                "-c:v", if (mode == "copy") "copy" else "libx264",
-                "-f", "matroska",
-                "-y", mkvTarget.absolutePath
-            )
+            args = videoExtractArgs(mkvTarget, "matroska")
         )
     )
     videoAttempts.add(
         ExtractAttempt(
             extension = "mp4",
             outputFile = mp4Target,
-            args = listOf(
-                "-i", srcFile.absolutePath,
-                "-map", mapSpec,
-                "-an", "-sn",
-                "-c:v", if (mode == "copy") "copy" else "libx264",
-                "-f", "mp4",
-                "-y", mp4Target.absolutePath
-            )
+            args = videoExtractArgs(mp4Target, "mp4")
         )
     )
     return videoAttempts.distinctBy { it.extension }
@@ -770,6 +778,8 @@ fun ToolsSplitExtractTab(
     onRequestSave: (File, String) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val quickDownloadsQueue = remember { mutableStateListOf<PendingExportItem>() }
 
     fun pruneStaleExports() {
@@ -907,15 +917,39 @@ fun ToolsSplitExtractTab(
                             value = startTime,
                             onValueChange = { startTime = it },
                             label = { Text("Start (HH:MM:SS)") },
+                            trailingIcon = {
+                                if (startTime.isNotEmpty()) {
+                                    IconButton(onClick = { startTime = "" }) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Clear,
+                                            contentDescription = "Clear field"
+                                        )
+                                    }
+                                }
+                            },
                             modifier = Modifier.weight(1f),
-                            singleLine = true
+                            singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                        keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }, onDone = { focusManager.clearFocus(); keyboardController?.hide() }),
                         )
                         OutlinedTextField(
                             value = endTime,
                             onValueChange = { endTime = it },
                             label = { Text("End (HH:MM:SS)") },
+                            trailingIcon = {
+                                if (endTime.isNotEmpty()) {
+                                    IconButton(onClick = { endTime = "" }) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Clear,
+                                            contentDescription = "Clear field"
+                                        )
+                                    }
+                                }
+                            },
                             modifier = Modifier.weight(1f),
-                            singleLine = true
+                            singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                        keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }, onDone = { focusManager.clearFocus(); keyboardController?.hide() }),
                         )
                     }
 
@@ -967,7 +1001,15 @@ fun ToolsSplitExtractTab(
                                 addAll(listOf("-map", "0"))
                                 addAll(listOf("-map_chapters", if (splitKeepChapters) "0" else "-1"))
                                 if (accurateCut) {
-                                    addAll(listOf("-c:v", "libx264", "-c:a", "aac", "-c:s", "copy"))
+                                    // Frame-accurate re-encode: pin ORIGINAL fps
+                                    // (was silently exported at 30 fps).
+                                    tracks.firstOrNull { it.type.equals("video", true) }
+                                        ?.let { fpsFilterForTrack(it) }
+                                        ?.let { addAll(listOf("-vf", it)) }
+                                    val cutEnc = bestVideoEncoder(cleanExt)
+                                    addAll(listOf("-c:v", cutEnc))
+                                    addAll(videoEncodeOptions(cutEnc))
+                                    addAll(listOf("-c:a", "aac", "-c:s", "copy"))
                                 } else {
                                     addAll(listOf("-c", "copy"))
                                 }
@@ -1171,8 +1213,18 @@ fun ToolsSplitExtractTab(
                                         when (trk.type.lowercase(Locale.US)) {
                                             "video" -> {
                                                 if (!trk.details.contains("attached pic", true)) {
-                                                    val c = if (extractCodecMode == "copy") "copy" else "libx264"
+                                                    val c = if (extractCodecMode == "copy") "copy" else bestVideoEncoder("mkv")
+                                                    if (!c.equals("copy", true)) {
+                                                        fpsFilterForTrack(trk)?.let { vf ->
+                                                            addAll(listOf("-vf:v:$vIdx", vf))
+                                                        } ?: fpsOutputRateForTrack(trk)?.let { rate ->
+                                                            addAll(listOf("-r:v:$vIdx", rate))
+                                                        }
+                                                    }
                                                     addAll(listOf("-c:v:$vIdx", c))
+                                                    if (!c.equals("copy", true)) {
+                                                        addAll(videoEncodeOptionsFor(c, "v:$vIdx"))
+                                                    }
                                                     vIdx++
                                                 }
                                             }
