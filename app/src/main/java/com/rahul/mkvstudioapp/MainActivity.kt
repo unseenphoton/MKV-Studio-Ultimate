@@ -11,17 +11,38 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.TextRange
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.PlaylistPlay
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.Bookmarks
+import androidx.compose.material.icons.rounded.AttachFile
+import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -90,6 +111,13 @@ fun MkvStudioWorkstationApp(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var showSplash by remember { mutableStateOf(true) }
+    // Random splash each launch: true = icon/logo splash, false = wordmark.
+    var splashIconVariant by remember { mutableStateOf(kotlin.random.Random.nextBoolean()) }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(900L)
+        showSplash = false
+    }
     val tabTitles = listOf("Mux", "Tags", "Batch", "Attach", "Chapters", "Tools", "MediaInfo")
     var showAppearanceSheet by remember { mutableStateOf(false) }
     var showLogsSheet by remember { mutableStateOf(false) }
@@ -142,13 +170,13 @@ fun MkvStudioWorkstationApp(
     fun triggerManualLogExport() {
         val logFile = vm.createExportableLogFile(context)
         pendingLogExportFile = logFile
-        exportLogLauncher.launch("mkv_studio_logs_${System.currentTimeMillis()}.txt")
+        exportLogLauncher.launch("mkv_studio_ultimate_logs_${System.currentTimeMillis()}.txt")
     }
 
     fun copyLogsToClipboard() {
         val text = vm.buildFullLogsText()
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        clipboard?.setPrimaryClip(ClipData.newPlainText("MKV Studio Task Logs", text))
+        clipboard?.setPrimaryClip(ClipData.newPlainText("MKV Studio Ultimate Task Logs", text))
         vm.statusMessage = "Copied task logs to clipboard."
     }
 
@@ -159,8 +187,10 @@ fun MkvStudioWorkstationApp(
             vm.isPercentMode = false
             vm.targetProgressFraction = 0f
             vm.statusMessage = "Scanning ${uris.size} file(s)..."
+            val importGeneration = vm.queueGeneration
             scope.launch(Dispatchers.IO) {
                 var loadedTrackCount = 0
+                val wasFirstImportFile = vm.inputFiles.isEmpty()
                 val hadExistingMeta = vm.metaFields != MetadataFields()
                 val hadExistingChapters = vm.chapters.isNotEmpty()
                 val scanNotes = mutableListOf<String>()
@@ -175,17 +205,149 @@ fun MkvStudioWorkstationApp(
                         scanNotes.add("URI[$i] ($uri): failed to copy to cache")
                         return@forEachIndexed
                     }
-                    val idx = vm.inputFiles.size
-                    val probedTracks = probeAllStreams(cached, idx)
-                    val (pm, pMore) = if (idx == 0) probeMetadataFields(cached) else Pair(vm.metaFields, emptyList())
-                    val pch = if (idx == 0) probeChapters(cached) else emptyList()
-                    val displayName = cached.name.substringAfter("_").substringAfter("_")
-                    scanNotes.add("File[$idx] $displayName -> ${probedTracks.size} tracks, ${pch.size} chapters")
+                    // Index is provisional here (IO thread must not read
+                    // the snapshot list); the authoritative index is
+                    // computed on Main at apply time below.
+                    var idx = -1
+                    val sourceDisplayName = cachedDisplayName(cached)
+                    // Clean BOM/encoding/cue junk BEFORE probing+muxing so
+                    // strict subtitle demuxers accept the file.
+                    val cleanedCached = if (isSubtitleFileName(sourceDisplayName)) {
+                        val n = normalizeSubtitleFile(cached)
+                        if (n != null && n != cached) {
+                            cached.delete()
+                            n
+                        } else {
+                            cached
+                        }
+                    } else {
+                        cached
+                    }
+                    val probedTracks = try {
+                        probeAllStreams(cleanedCached, 0)
+                    } catch (e: Exception) {
+                        scanNotes.add("URI[$i]: probe failed (${e.message})")
+                        try { cleanedCached.delete() } catch (_: Exception) { }
+                        return@forEachIndexed
+                    }
+                    val (pm, pMore) = if (wasFirstImportFile) {
+                        try {
+                            probeMetadataFields(cleanedCached)
+                        } catch (_: Exception) {
+                            Pair(MetadataFields(), emptyList())
+                        }
+                    } else {
+                        Pair(vm.metaFields, emptyList())
+                    }
+                    val pch = if (wasFirstImportFile) {
+                        try {
+                            probeChapters(cleanedCached)
+                        } catch (_: Exception) {
+                            emptyList()
+                        }
+                    } else {
+                        emptyList()
+                    }
+                    val displayName = sourceDisplayName
+                    // Standalone subtitle files (.srt/.ass/.vtt...) probe to a
+                    // subtitle-ONLY stream set. They must become subtitle
+                    // tracks (fileIndex=idx, stream 0), never the primary
+                    // media source -- otherwise mux has no video and the
+                    // file looks "failed to import".
+                    val kind = classifyImport(probedTracks, displayName)
+                    val forceSubtitle = kind == ImportKind.SUBTITLE_ONLY
+                    val effectiveTracks = when {
+                        kind == ImportKind.MEDIA -> probedTracks
+                        kind == ImportKind.SUBTITLE_ONLY && probedTracks.isNotEmpty() -> probedTracks
+                        kind == ImportKind.SUBTITLE_ONLY -> listOfNotNull(
+                            // Raw .srt/.ass often probes EMPTY via ffprobe
+                            // -show_streams on this build: synthesise the
+                            // track so it actually appears in the queue.
+                            try {
+                                MediaTrack(
+                                    fileIndex = idx,
+                                    streamIndex = 0,
+                                    type = "subtitle",
+                                    codec = subtitleCodecForFile(cleanedCached.name),
+                                    details = describeCodecSummary(
+                                        subtitleCodecForFile(cleanedCached.name),
+                                        "subtitle"
+                                    ),
+                                    title = displayName.substringBeforeLast("."),
+                                    language = "und",
+                                    isSelected = true
+                                )
+                            } catch (_: Exception) {
+                                null
+                            }
+                        )
+                        kind == ImportKind.AUDIO_ONLY && probedTracks.isNotEmpty() -> probedTracks
+                        kind == ImportKind.AUDIO_ONLY -> listOf(
+                            try {
+                                MediaTrack(
+                                    fileIndex = idx,
+                                    streamIndex = 0,
+                                    type = "audio",
+                                    codec = audioCodecForFile(displayName),
+                                    details = describeCodecSummary(
+                                        audioCodecForFile(displayName),
+                                        "audio"
+                                    ),
+                                    title = displayName.substringBeforeLast("."),
+                                    language = "und",
+                                    isSelected = true
+                                )
+                            } catch (_: Exception) {
+                                null
+                            }
+                        ).filterNotNull()
+                        else -> if (kind == ImportKind.DATA_ONLY) {
+                            // Probe gave streams but no v/a/s (data/unknown):
+                            // keep them as tracks so nothing is lost.
+                            probedTracks
+                        } else {
+                            emptyList()
+                        }
+                    }
+                    val goToAttachments = kind == ImportKind.DATA_ONLY &&
+                        effectiveTracks.isEmpty()
+                    val isGenuineMedia = effectiveTracks.any {
+                        it.type.equals("video", true) || it.type.equals("audio", true)
+                    }
+                    scanNotes.add(
+                        "File[$idx] $displayName -> ${effectiveTracks.size} tracks, " +
+                            "${pch.size} chapters (${kind.name})" +
+                            if (goToAttachments) " [imported as attachment]" else ""
+                    )
                     withContext(Dispatchers.Main) {
-                        vm.inputFiles.add(InputMediaFile(idx, displayName, cached))
-                        vm.tracks.addAll(probedTracks)
-                        loadedTrackCount += probedTracks.size
-                        if (idx == 0) {
+                        if (!vm.isQueueGenerationCurrent(importGeneration)) {
+                            // Queue was cleared/changed while scanning:
+                            // drop this late result instead of resurrecting
+                            // deleted entries (crash source).
+                            try { cleanedCached.delete() } catch (_: Exception) { }
+                            return@withContext
+                        }
+                        idx = vm.inputFiles.size
+                        val remappedTracks = effectiveTracks.map { tr ->
+                            if (tr.fileIndex != idx) tr.copy(fileIndex = idx) else tr
+                        }
+                        if (goToAttachments) {
+                            val mime = detectMimeType(displayName)
+                            vm.attachments.add(
+                                AttachmentItem(
+                                    displayName,
+                                    cleanedCached,
+                                    mime,
+                                    isCoverArt = mime.startsWith("image/")
+                                )
+                            )
+                            loadedTrackCount += 1
+                        } else {
+                            vm.inputFiles.add(InputMediaFile(idx, displayName, cleanedCached))
+                            vm.tracks.addAll(remappedTracks)
+                            loadedTrackCount += remappedTracks.size
+                        }
+                        if (!goToAttachments && idx == 0 && isGenuineMedia) {
                             if (!hadExistingMeta) vm.metaFields = pm
                             vm.moreInfo.clear()
                             vm.moreInfo.addAll(pMore)
@@ -197,6 +359,11 @@ fun MkvStudioWorkstationApp(
                     }
                 }
                 withContext(Dispatchers.Main) {
+                    if (!vm.isQueueGenerationCurrent(importGeneration)) {
+                        return@withContext
+                    }
+                    // Always release busy state even if some/all files failed.
+                    vm.isBusy = false
                     vm.targetProgressFraction = 1f
                     val ok = loadedTrackCount > 0 || vm.inputFiles.isNotEmpty()
                     vm.statusMessage = if (ok) {
@@ -204,7 +371,6 @@ fun MkvStudioWorkstationApp(
                     } else {
                         "Failed to load selected file(s)."
                     }
-                    vm.isBusy = false
                     vm.recordTaskLog("Scan Source Files", ok, scanNotes.joinToString("\n"))
                 }
             }
@@ -220,10 +386,64 @@ fun MkvStudioWorkstationApp(
             vm.isPercentMode = false
             vm.targetProgressFraction = 0.25f
             vm.statusMessage = if (forceCover) "Importing cover/album art..." else "Importing attachment..."
+            val attachGeneration = vm.queueGeneration
             scope.launch(Dispatchers.IO) {
                 val cached = copyUriToCache(context, it, "att")
                 if (cached != null) {
-                    val clean = cached.name.substringAfter("_").substringAfter("_")
+                    val clean = cachedDisplayName(cached)
+                    val attachCached = if (!forceCover && isSubtitleFileName(clean)) {
+                        val n = normalizeSubtitleFile(cached)
+                        if (n != null && n != cached) {
+                            cached.delete()
+                            n
+                        } else {
+                            cached
+                        }
+                    } else {
+                        cached
+                    }
+                    if (!forceCover && isSubtitleFileName(clean)) {
+                        // External subtitles added from Attach must become
+                        // real subtitle tracks, not Matroska attachments
+                        // (players ignore attached .srt files).
+                        // Index resolved at apply time on Main below.
+                        var subIdx = -1
+                        val subTrack = MediaTrack(
+                            fileIndex = subIdx,
+                            streamIndex = 0,
+                            type = "subtitle",
+                            codec = subtitleCodecForFile(clean),
+                            details = describeCodecSummary(
+                                subtitleCodecForFile(clean),
+                                "subtitle"
+                            ),
+                            title = clean.substringBeforeLast("."),
+                            language = "und"
+                        )
+                        withContext(Dispatchers.Main) {
+                            if (!vm.isQueueGenerationCurrent(attachGeneration)) {
+                                try { attachCached.delete() } catch (_: Exception) { }
+                                return@withContext
+                            }
+                            subIdx = vm.inputFiles.size
+                            val appliedTrack = if (subTrack.fileIndex == 0 && subIdx != 0) {
+                                subTrack.copy(fileIndex = subIdx)
+                            } else {
+                                subTrack
+                            }
+                            vm.inputFiles.add(InputMediaFile(subIdx, clean, attachCached))
+                            vm.tracks.add(appliedTrack)
+                            vm.targetProgressFraction = 1f
+                            vm.isBusy = false
+                            vm.statusMessage = "Added subtitle track: ${clean}"
+                            vm.recordTaskLog(
+                                "Add Subtitle Track",
+                                true,
+                                "File: $clean (${subTrack.codec})"
+                            )
+                        }
+                        return@launch
+                    }
                     val rawItem = AttachmentItem(clean, cached, detectMimeType(clean), isCoverArt = forceCover)
                     val finalItem = if (
                         forceCover ||
@@ -235,6 +455,10 @@ fun MkvStudioWorkstationApp(
                         rawItem
                     }
                     withContext(Dispatchers.Main) {
+                        if (!vm.isQueueGenerationCurrent(attachGeneration)) {
+                            try { finalItem.file.delete() } catch (_: Exception) { }
+                            return@withContext
+                        }
                         vm.attachments.add(finalItem)
                         vm.targetProgressFraction = 1f
                         vm.statusMessage = if (finalItem.isCoverArt) "Added cover/album art: ${finalItem.name}" else "Attached ${finalItem.name}"
@@ -316,7 +540,7 @@ fun MkvStudioWorkstationApp(
             Surface(color = MaterialTheme.colorScheme.surface) {
                 Column(modifier = Modifier.statusBarsPadding()) {
                     TopAppBar(
-                        title = { Text("MKV Studio Expressive", fontWeight = FontWeight.Bold) },
+                        title = { Text("MKV Studio Ultimate", fontWeight = FontWeight.Bold) },
                         actions = {
                             IconButton(onClick = { showLogsSheet = true }) {
                                 Icon(
@@ -337,19 +561,68 @@ fun MkvStudioWorkstationApp(
                             titleContentColor = MaterialTheme.colorScheme.primary
                         )
                     )
+                    val haptic = LocalHapticFeedback.current
+                    val tabIcons = listOf(
+                        Icons.Rounded.Movie,
+                        Icons.Rounded.Tune,
+                        Icons.Rounded.PlaylistPlay,
+                        Icons.Rounded.AttachFile,
+                        Icons.Rounded.Bookmarks,
+                        Icons.Rounded.Build,
+                        Icons.Rounded.Info
+                    )
                     ScrollableTabRow(
                         selectedTabIndex = vm.selectedTab,
                         edgePadding = 8.dp,
                         containerColor = MaterialTheme.colorScheme.surface
                     ) {
                         tabTitles.forEachIndexed { index, title ->
+                            val isTabSelected = vm.selectedTab == index
+                            // animateColorAsState is absent in this Compose
+                            // version; animate a 0..1 fraction + lerp instead.
+                            val tabMix by animateFloatAsState(
+                                targetValue = if (isTabSelected) 1f else 0f,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioLowBouncy,
+                                    stiffness = Spring.StiffnessMediumLow
+                                ),
+                                label = "tabMix$index"
+                            )
+                            val tabTint = androidx.compose.ui.graphics.lerp(
+                                MaterialTheme.colorScheme.onSurfaceVariant,
+                                MaterialTheme.colorScheme.primary,
+                                tabMix
+                            )
                             Tab(
-                                selected = vm.selectedTab == index,
+                                selected = isTabSelected,
                                 onClick = {
+                                    if (!isTabSelected) {
+                                        haptic.performHapticFeedback(
+                                            HapticFeedbackType.TextHandleMove
+                                        )
+                                    }
                                     vm.selectedTab = index
                                     vm.persistRetainedState()
                                 },
-                                text = { Text(title) }
+                                text = {
+                                    Text(
+                                        title,
+                                        color = tabTint,
+                                        fontWeight = if (isTabSelected) {
+                                            FontWeight.Bold
+                                        } else {
+                                            FontWeight.Normal
+                                        }
+                                    )
+                                },
+                                icon = {
+                                    Icon(
+                                        imageVector = tabIcons.getOrElse(index) { Icons.Rounded.Movie },
+                                        contentDescription = title,
+                                        tint = tabTint,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
                             )
                         }
                     }
@@ -404,8 +677,78 @@ fun MkvStudioWorkstationApp(
             }
         }
     ) { innerPadding ->
+        if (showSplash) {
+            // Splash background follows the ACTIVE theme (System/Light/
+            // Dark/AMOLED + dynamic/custom accent), no extra flash.
+            val splashBg = MaterialTheme.colorScheme.background
+            val splashOnBg = MaterialTheme.colorScheme.onBackground
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .background(splashBg),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (splashIconVariant) {
+                        // Icon splash: large logo mark only (+ spinner).
+                        Surface(
+                            shape = MaterialTheme.shapes.extraLarge,
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(104.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Movie,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(56.dp)
+                                )
+                            }
+                        }
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.Palette,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(56.dp)
+                        )
+                    }
+                    Text(
+                        text = "MKV Studio Ultimate",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = splashOnBg
+                    )
+                    Text(
+                        text = "Mux · Tags · Chapters · Tools",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    CircularProgressIndicator(
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
+            }
+        } else {
         Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-            Box(modifier = Modifier.weight(1f)) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.TopCenter
+            ) {
+              Column(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .widthIn(max = contentMaxWidth())
+                    .fillMaxWidth()
+              ) {
                 when (vm.selectedTab) {
                     0 -> MuxTab(
                         vm.inputFiles, vm.tracks, vm.attachments, vm.metaFields, vm.moreInfo,
@@ -420,7 +763,8 @@ fun MkvStudioWorkstationApp(
                         vm.stereoMode, { vm.stereoMode = it },
                         vm.isBusy,
                         { mediaPicker.launch(arrayOf("*/*")) },
-                        { vm.clearAllSessionFiles() }
+                        { vm.clearAllSessionFiles() },
+                        { fileIndex -> vm.removeSourceFile(fileIndex) }
                     ) {
                         vm.persistRetainedState()
                         val finalName = ensureMkvExtension(vm.outputName)
@@ -445,6 +789,74 @@ fun MkvStudioWorkstationApp(
                                         vm.targetProgressFraction = if (totalMs > 0L) frac.coerceIn(0f, 1f) else 0f
                                     }
                                 ) { ok, log ->
+                                    if (!ok && log.contains("Invalid data", ignoreCase = true)) {
+                                        // One bad standalone subtitle must not
+                                        // kill the whole mux: rebuild once
+                                        // without that input's tracks.
+                                        val badFile = vm.inputFiles.firstOrNull { f ->
+                                            log.contains(f.cacheFile.absolutePath) ||
+                                                log.contains(f.cacheFile.name)
+                                        }
+                                        if (badFile != null) {
+                                            vm.recordTaskLog(
+                                                "Multiplex ($finalName) retry",
+                                                false,
+                                                "Skipping unreadable input ${badFile.name} and retrying.\nCMD: ffmpeg ${args.joinToString(" ")}\n\n$log"
+                                            )
+                                            val retryTracks = vm.tracks.filter {
+                                                it.fileIndex != badFile.index
+                                            }
+                                            val retryFiles = vm.inputFiles.filter {
+                                                it.index != badFile.index
+                                            }
+                                            // Renumber retry files contiguously.
+                                            val remap = mutableMapOf<Int, Int>()
+                                            retryFiles.forEachIndexed { ni, f ->
+                                                remap[f.index] = ni
+                                            }
+                                            val renumberedFiles = retryFiles.map {
+                                                it.copy(index = remap[it.index] ?: it.index)
+                                            }
+                                            val renumberedTracks = retryTracks.map { tr ->
+                                                tr.copy(fileIndex = remap[tr.fileIndex] ?: tr.fileIndex)
+                                            }
+                                            val retryArgs = buildMuxCommandList(
+                                                renumberedFiles, renumberedTracks,
+                                                vm.attachments, vm.metaFields, vm.moreInfo,
+                                                vm.wipeOldMetadata, vm.keepChapters,
+                                                vm.stripOldAttachments,
+                                                vm.videoAspectRatio, vm.displayWidth,
+                                                vm.displayHeight, vm.videoRotation,
+                                                vm.stereoMode, outFile
+                                            )
+                                            executeFfmpegArgsWithProgress(
+                                                args = retryArgs,
+                                                totalDurationMs = totalMs,
+                                                onProgress = { frac2, _ ->
+                                                    vm.targetProgressFraction =
+                                                        if (totalMs > 0L) frac2.coerceIn(0f, 1f) else 0f
+                                                }
+                                            ) { ok2, log2 ->
+                                                vm.isBusy = false
+                                                vm.targetProgressFraction = if (ok2) 1f else 0f
+                                                vm.recordTaskLog(
+                                                    "Multiplex ($finalName)",
+                                                    ok2,
+                                                    "CMD: ffmpeg ${retryArgs.joinToString(" ")}\n\n$log2"
+                                                )
+                                                if (ok2 && outFile.exists()) {
+                                                    vm.statusMessage =
+                                                        "Muxed (skipped unreadable ${badFile.name})."
+                                                    enqueueSave(outFile, finalName)
+                                                } else {
+                                                    outFile.delete()
+                                                    vm.statusMessage =
+                                                        "Failed: ${log2.lineSequence().firstOrNull { it.contains("error", true) } ?: log2.takeLast(100)}"
+                                                }
+                                            }
+                                            return@executeFfmpegArgsWithProgress
+                                        }
+                                    }
                                     vm.isBusy = false
                                     vm.targetProgressFraction = if (ok) 1f else 0f
                                     vm.recordTaskLog("Multiplex ($finalName)", ok, "CMD: ffmpeg ${args.joinToString(" ")}\n\n$log")
@@ -502,7 +914,9 @@ fun MkvStudioWorkstationApp(
                         onStatusChange = { vm.statusMessage = it }
                     )
                 }
+              }
             }
+        }
         }
 
         if (showLogsSheet) {
@@ -573,17 +987,153 @@ fun MkvStudioWorkstationApp(
                             Text("Clear")
                         }
                     }
+                    // Selectable logs: long-press / drag to select part,
+                    // then Copy Selected (toolbar), or Copy All.
+                    // Backed by an explicit TextFieldValue so the selection
+                    // is real state (SelectionContainer alone doesn't
+                    // reliably report it). Read-only: typing does nothing.
+                    var logStatusFilter by remember { mutableStateOf("All") }
+                    var logQuery by remember { mutableStateOf("") }
+                    val fullLogs = vm.buildFilteredLogsText(logStatusFilter, logQuery)
+                    var logFieldValue by remember(fullLogs) {
+                        mutableStateOf(TextFieldValue(fullLogs))
+                    }
+                    val selectedLogText = logFieldValue.selection.let { sel ->
+                        if (sel.collapsed) "" else fullLogs.substring(
+                            sel.min.coerceIn(0, fullLogs.length),
+                            sel.max.coerceIn(0, fullLogs.length)
+                        )
+                    }
+                    val successCount = vm.taskLogs.count { it.success }
+                    val failedCount = vm.taskLogs.size - successCount
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = logQuery,
+                            onValueChange = { logQuery = it },
+                            label = { Text("Search logs") },
+                            placeholder = { Text("e.g. Multiplex, FAILED, encoder…") },
+                            leadingIcon = {
+                                Icon(Icons.Rounded.Search, contentDescription = null)
+                            },
+                            trailingIcon = {
+                                if (logQuery.isNotEmpty()) {
+                                    IconButton(onClick = { logQuery = "" }) {
+                                        Icon(
+                                            Icons.Rounded.Clear,
+                                            contentDescription = "Clear log search"
+                                        )
+                                    }
+                                }
+                            },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = logStatusFilter == "All",
+                                onClick = { logStatusFilter = "All" },
+                                label = { Text("All (${vm.taskLogs.size})") }
+                            )
+                            FilterChip(
+                                selected = logStatusFilter == "SUCCESS",
+                                onClick = { logStatusFilter = "SUCCESS" },
+                                label = { Text("Success ($successCount)") }
+                            )
+                            FilterChip(
+                                selected = logStatusFilter == "FAILED",
+                                onClick = { logStatusFilter = "FAILED" },
+                                label = { Text("Failed ($failedCount)") }
+                            )
+                            Spacer(Modifier.weight(1f))
+                            TextButton(
+                                onClick = {
+                                    logStatusFilter = "All"
+                                    logQuery = ""
+                                }
+                            ) {
+                                Text("Reset")
+                            }
+                        }
+                    }
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainer,
                         shape = MaterialTheme.shapes.medium,
                         modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp)
                     ) {
-                        Text(
-                            text = vm.buildFullLogsText(),
-                            style = MonospaceCodeStyle,
-                            modifier = Modifier.padding(12.dp)
+                        BasicTextField(
+                            value = logFieldValue,
+                            onValueChange = { newValue ->
+                                // Keep text immutable; only selection moves.
+                                logFieldValue = newValue.copy(text = fullLogs)
+                            },
+                            readOnly = true,
+                            textStyle = MonospaceCodeStyle.copy(
+                                color = MaterialTheme.colorScheme.onSurface
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 280.dp)
+                                .verticalScroll(rememberScrollState())
+                                .padding(12.dp)
                         )
                     }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                val text = selectedLogText.ifBlank { fullLogs }
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                clipboard?.setPrimaryClip(
+                                    ClipData.newPlainText(
+                                        "MKV Studio Ultimate Log Selection",
+                                        text
+                                    )
+                                )
+                                vm.statusMessage = if (selectedLogText.isNotBlank()) {
+                                    "Copied selected log text."
+                                } else {
+                                    "Copied all logs (nothing selected)."
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                Icons.Rounded.ContentCopy,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (selectedLogText.isNotBlank()) "Copy Selected" else "Copy All Logs")
+                        }
+                        TextButton(
+                            onClick = {
+                                logFieldValue = TextFieldValue(
+                                    fullLogs,
+                                    TextRange(fullLogs.length)
+                                )
+                            }
+                        ) {
+                            Text("Clear Selection")
+                        }
+                        TextButton(
+                            onClick = {
+                                val f = vm.createFilteredLogFile(
+                                    context, logStatusFilter, logQuery
+                                )
+                                pendingLogExportFile = f
+                                showLogsSheet = false
+                                exportLogLauncher.launch(
+                                    "mkv_studio_ultimate_logs_filtered_${System.currentTimeMillis()}.txt"
+                                )
+                            }
+                        ) {
+                            Text("Export Filtered")
+                        }
+                    }
+                    Text(
+                        text = "Tip: long-press the logs and drag to select part of them.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
