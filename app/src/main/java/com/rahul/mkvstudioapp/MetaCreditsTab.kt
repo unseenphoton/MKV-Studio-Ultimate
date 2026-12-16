@@ -38,11 +38,25 @@ fun MetadataTabs(
     var editingInfoIndex by remember { mutableStateOf<Int?>(null) }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        SecondaryTabRow(selectedTabIndex = subTab) {
-            Tab(selected = subTab == 0, onClick = { subTab = 0 }, text = { Text("General") })
-            Tab(selected = subTab == 1, onClick = { subTab = 1 }, text = { Text("Cast & Crew") })
-            Tab(selected = subTab == 2, onClick = { subTab = 2 }, text = { Text("Series & IDs") })
-            Tab(selected = subTab == 3, onClick = { subTab = 3 }, text = { Text("More Info") })
+        // Slim scrollable chip sub-navigation: SecondaryTabRow reserved
+        // a tall two-line height and clipped/wrapped labels on phones.
+        // Chips stay one line, scroll horizontally when needed, and
+        // take ~half the vertical space.
+        val subTitles = listOf("General", "Cast & Crew", "Series & IDs", "More Info")
+        androidx.compose.foundation.lazy.LazyRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(end = 8.dp)
+        ) {
+            itemsIndexed(subTitles) { idx, label ->
+                FilterChip(
+                    selected = subTab == idx,
+                    onClick = { subTab = idx },
+                    label = { Text(label, maxLines = 1) }
+                )
+            }
         }
 
         when (subTab) {
@@ -57,7 +71,7 @@ fun MetadataTabs(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Wipe existing tags before writing", style = MaterialTheme.typography.bodyMedium)
+                            Text("Wipe existing tags before writing", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f), maxLines = 2)
                             Switch(checked = wipeOldMetadata, onCheckedChange = onWipeOldMetadataChange)
                         }
                     }
@@ -151,7 +165,7 @@ fun MetadataTabs(
                         OutlinedTextField(
                             value = metaFields.genre,
                             onValueChange = { onMetaFieldsChange(metaFields.copy(genre = it)) },
-                            label = { Text("Genre") },
+                            label = { Text("Genre", maxLines = 1) },
                             trailingIcon = {
                                 if (metaFields.genre.isNotEmpty()) {
                                     IconButton(onClick = { onMetaFieldsChange(metaFields.copy(genre = "")) }) {
@@ -170,7 +184,7 @@ fun MetadataTabs(
                         OutlinedTextField(
                             value = metaFields.date,
                             onValueChange = { onMetaFieldsChange(metaFields.copy(date = it)) },
-                            label = { Text("Year / Date") },
+                            label = { Text("Year", maxLines = 1) },
                             trailingIcon = {
                                 if (metaFields.date.isNotEmpty()) {
                                     IconButton(onClick = { onMetaFieldsChange(metaFields.copy(date = "")) }) {
@@ -409,7 +423,7 @@ fun MetadataTabs(
                         OutlinedTextField(
                             value = metaFields.seasonNumber,
                             onValueChange = { onMetaFieldsChange(metaFields.copy(seasonNumber = it)) },
-                            label = { Text("Season #") },
+                            label = { Text("Season #", maxLines = 1) },
                             trailingIcon = {
                                 if (metaFields.seasonNumber.isNotEmpty()) {
                                     IconButton(onClick = { onMetaFieldsChange(metaFields.copy(seasonNumber = "")) }) {
@@ -428,7 +442,7 @@ fun MetadataTabs(
                         OutlinedTextField(
                             value = metaFields.episodeId,
                             onValueChange = { onMetaFieldsChange(metaFields.copy(episodeId = it)) },
-                            label = { Text("Episode ID") },
+                            label = { Text("Episode", maxLines = 1) },
                             trailingIcon = {
                                 if (metaFields.episodeId.isNotEmpty()) {
                                     IconButton(onClick = { onMetaFieldsChange(metaFields.copy(episodeId = "")) }) {
@@ -451,7 +465,7 @@ fun MetadataTabs(
                         OutlinedTextField(
                             value = metaFields.trackNumber,
                             onValueChange = { onMetaFieldsChange(metaFields.copy(trackNumber = it)) },
-                            label = { Text("Track #") },
+                            label = { Text("Track #", maxLines = 1) },
                             trailingIcon = {
                                 if (metaFields.trackNumber.isNotEmpty()) {
                                     IconButton(onClick = { onMetaFieldsChange(metaFields.copy(trackNumber = "")) }) {
@@ -470,7 +484,7 @@ fun MetadataTabs(
                         OutlinedTextField(
                             value = metaFields.discNumber,
                             onValueChange = { onMetaFieldsChange(metaFields.copy(discNumber = it)) },
-                            label = { Text("Disc #") },
+                            label = { Text("Disc #", maxLines = 1) },
                             trailingIcon = {
                                 if (metaFields.discNumber.isNotEmpty()) {
                                     IconButton(onClick = { onMetaFieldsChange(metaFields.copy(discNumber = "")) }) {
