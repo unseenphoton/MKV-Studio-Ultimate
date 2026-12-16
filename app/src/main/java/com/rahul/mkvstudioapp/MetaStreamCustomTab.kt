@@ -36,7 +36,7 @@ fun StreamTagsSubTab(
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(14.dp),
+        modifier = Modifier.fillMaxSize().padding(if (isCompactPhone()) 8.dp else 14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         itemsIndexed(tracks, key = { _, t -> t.uid }) { idx, track ->
@@ -57,7 +57,7 @@ fun StreamTagsSubTab(
                     )
                     .animateContentSize(spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow))
             ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(modifier = Modifier.padding(if (isCompactPhone()) 8.dp else 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         "F${track.fileIndex} • ID:${track.trackId} (S:${track.streamIndex}) • ${track.type.uppercase()} (${track.codec})",
                         style = MaterialTheme.typography.titleMedium,
@@ -180,12 +180,12 @@ fun CustomTagsSubTab(
     var editingIndex by remember { mutableStateOf<Int?>(null) }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(14.dp),
+        modifier = Modifier.fillMaxSize().padding(if (isCompactPhone()) 8.dp else 14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
             GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(modifier = Modifier.padding(if (isCompactPhone()) 8.dp else 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Add Other / Custom Tag", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     OutlinedTextField(
                         value = target,
@@ -271,7 +271,7 @@ fun CustomTagsSubTab(
                     .animateContentSize(spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow))
             ) {
                 Column(
-                    modifier = Modifier.padding(14.dp),
+                    modifier = Modifier.padding(if (isCompactPhone()) 8.dp else 14.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Row(
