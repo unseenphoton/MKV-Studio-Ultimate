@@ -12,6 +12,12 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -38,6 +44,7 @@ import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -111,9 +118,14 @@ fun MkvStudioWorkstationApp(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var showSplash by remember { mutableStateOf(true) }
+    // rememberSaveable: rotation must NOT replay the splash (activity
+    // recreation resets plain remember, making rotation look like a
+    // restart). Saved values survive config changes.
+    var showSplash by rememberSaveable { mutableStateOf(true) }
     // Random splash each launch: true = icon/logo splash, false = wordmark.
-    var splashIconVariant by remember { mutableStateOf(kotlin.random.Random.nextBoolean()) }
+    var splashIconVariant by rememberSaveable {
+        mutableStateOf(kotlin.random.Random.nextBoolean())
+    }
     LaunchedEffect(Unit) {
         kotlinx.coroutines.delay(900L)
         showSplash = false
@@ -534,13 +546,33 @@ fun MkvStudioWorkstationApp(
         }
     }
 
+    // Dynamic navigation by width: <380 icon-only bottom bar,
+    // 380-719 labelled bottom bar, >=720 left NavigationRail.
+    // Recomputed on every recomposition, so rotation/fold/resize
+    // switches mode live with no restart.
+    val screenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+    val useNavRail = screenWidthDp >= 720
+    val compactNavLabels = screenWidthDp >= 440
+    // One-thumb reach on phones: larger touch targets up top too.
+    val navIconSize = if (screenWidthDp < 380) 26.dp else 22.dp
+    val navHaptic = LocalHapticFeedback.current
+    val tabIcons = listOf(
+        Icons.Rounded.Movie,
+        Icons.Rounded.Tune,
+        Icons.Rounded.PlaylistPlay,
+        Icons.Rounded.AttachFile,
+        Icons.Rounded.Bookmarks,
+        Icons.Rounded.Build,
+        Icons.Rounded.Info
+    )
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             Surface(color = MaterialTheme.colorScheme.surface) {
                 Column(modifier = Modifier.statusBarsPadding()) {
                     TopAppBar(
-                        title = { Text("MKV Studio Ultimate", fontWeight = FontWeight.Bold) },
+                        title = { Text("MKV Studio Ultimate", fontWeight = FontWeight.Bold, maxLines = 1, style = MaterialTheme.typography.titleMedium) },
                         actions = {
                             IconButton(onClick = { showLogsSheet = true }) {
                                 Icon(
@@ -561,71 +593,6 @@ fun MkvStudioWorkstationApp(
                             titleContentColor = MaterialTheme.colorScheme.primary
                         )
                     )
-                    val haptic = LocalHapticFeedback.current
-                    val tabIcons = listOf(
-                        Icons.Rounded.Movie,
-                        Icons.Rounded.Tune,
-                        Icons.Rounded.PlaylistPlay,
-                        Icons.Rounded.AttachFile,
-                        Icons.Rounded.Bookmarks,
-                        Icons.Rounded.Build,
-                        Icons.Rounded.Info
-                    )
-                    ScrollableTabRow(
-                        selectedTabIndex = vm.selectedTab,
-                        edgePadding = 8.dp,
-                        containerColor = MaterialTheme.colorScheme.surface
-                    ) {
-                        tabTitles.forEachIndexed { index, title ->
-                            val isTabSelected = vm.selectedTab == index
-                            // animateColorAsState is absent in this Compose
-                            // version; animate a 0..1 fraction + lerp instead.
-                            val tabMix by animateFloatAsState(
-                                targetValue = if (isTabSelected) 1f else 0f,
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioLowBouncy,
-                                    stiffness = Spring.StiffnessMediumLow
-                                ),
-                                label = "tabMix$index"
-                            )
-                            val tabTint = androidx.compose.ui.graphics.lerp(
-                                MaterialTheme.colorScheme.onSurfaceVariant,
-                                MaterialTheme.colorScheme.primary,
-                                tabMix
-                            )
-                            Tab(
-                                selected = isTabSelected,
-                                onClick = {
-                                    if (!isTabSelected) {
-                                        haptic.performHapticFeedback(
-                                            HapticFeedbackType.TextHandleMove
-                                        )
-                                    }
-                                    vm.selectedTab = index
-                                    vm.persistRetainedState()
-                                },
-                                text = {
-                                    Text(
-                                        title,
-                                        color = tabTint,
-                                        fontWeight = if (isTabSelected) {
-                                            FontWeight.Bold
-                                        } else {
-                                            FontWeight.Normal
-                                        }
-                                    )
-                                },
-                                icon = {
-                                    Icon(
-                                        imageVector = tabIcons.getOrElse(index) { Icons.Rounded.Movie },
-                                        contentDescription = title,
-                                        tint = tabTint,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            )
-                        }
-                    }
                 }
             }
         },
@@ -671,6 +638,46 @@ fun MkvStudioWorkstationApp(
                             modifier = Modifier.fillMaxWidth(),
                             color = MaterialTheme.colorScheme.primary,
                             trackColor = trackColor
+                        )
+                    }
+                }
+                // Bottom navigation on phones (hidden on tablet rail).
+                if (!useNavRail) NavigationBar(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    tonalElevation = 0.dp
+                ) {
+                    tabTitles.forEachIndexed { index, title ->
+                        NavigationBarItem(
+                            selected = vm.selectedTab == index,
+                            onClick = {
+                                if (vm.selectedTab != index) {
+                                    navHaptic.performHapticFeedback(
+                                        HapticFeedbackType.TextHandleMove
+                                    )
+                                }
+                                vm.selectedTab = index
+                                vm.persistRetainedState()
+                            },
+                            icon = {
+                                Icon(
+                                    imageVector = tabIcons.getOrElse(index) { Icons.Rounded.Movie },
+                                    contentDescription = title,
+                                    modifier = Modifier.size(navIconSize)
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = when (title) {
+                                        "Chapters" -> "Chap."
+                                        "MediaInfo" -> "Info"
+                                        else -> title
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            },
+                            alwaysShowLabel = compactNavLabels
                         )
                     }
                 }
@@ -736,7 +743,42 @@ fun MkvStudioWorkstationApp(
                 }
             }
         } else {
-        Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+        Row(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+            if (useNavRail) {
+                NavigationRail(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer
+                ) {
+                    Spacer(Modifier.height(12.dp))
+                    tabTitles.forEachIndexed { index, title ->
+                        NavigationRailItem(
+                            selected = vm.selectedTab == index,
+                            onClick = {
+                                if (vm.selectedTab != index) {
+                                    navHaptic.performHapticFeedback(
+                                        HapticFeedbackType.TextHandleMove
+                                    )
+                                }
+                                vm.selectedTab = index
+                                vm.persistRetainedState()
+                            },
+                            icon = {
+                                Icon(
+                                    imageVector = tabIcons.getOrElse(index) { Icons.Rounded.Movie },
+                                    contentDescription = title
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = title,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1
+                                )
+                            }
+                        )
+                    }
+                }
+            }
+        Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -749,7 +791,35 @@ fun MkvStudioWorkstationApp(
                     .widthIn(max = contentMaxWidth())
                     .fillMaxWidth()
               ) {
-                when (vm.selectedTab) {
+                AnimatedContent(
+                    targetState = vm.selectedTab,
+                    transitionSpec = {
+                        val forward = targetState > initialState
+                        (slideInHorizontally(
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioLowBouncy,
+                                stiffness = Spring.StiffnessMediumLow
+                            )
+                        ) { if (forward) it / 3 else -it / 3 } + fadeIn(
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioLowBouncy,
+                                stiffness = Spring.StiffnessMediumLow
+                            )
+                        )) togetherWith (slideOutHorizontally(
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioLowBouncy,
+                                stiffness = Spring.StiffnessMediumLow
+                            )
+                        ) { if (forward) -it / 3 else it / 3 } + fadeOut(
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioLowBouncy,
+                                stiffness = Spring.StiffnessMediumLow
+                            )
+                        ))
+                    },
+                    label = "tabContent"
+                ) { selectedTab ->
+                when (selectedTab) {
                     0 -> MuxTab(
                         vm.inputFiles, vm.tracks, vm.attachments, vm.metaFields, vm.moreInfo,
                         vm.outputName, { vm.outputName = it },
@@ -914,8 +984,10 @@ fun MkvStudioWorkstationApp(
                         onStatusChange = { vm.statusMessage = it }
                     )
                 }
+                }
               }
             }
+        }
         }
         }
 
