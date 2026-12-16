@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.20 (stable, long-term)
+
+### Added
+- **About section** (ⓘ in the top bar): professional app identity with logo, name, version & channel, GitHub / Releases / Developer links.
+- **Features section** in About: full highlight of every capability (muxing, tags, split/cut, extraction, chapters, attachments, smart encoding, safe queue, premium UI, multilingual).
+- **In-app update checker**: silently checks GitHub's latest release on open; shows a "New version available" card with a direct link when a newer version exists, plus retry/re-check controls.
+
+### Changed
+- **Phone portrait compact mode (major)**: compact detection widened to <450 dp so common phones actually trigger it; ~15% density scaling on phones (text stays readable, spacing shrinks), tighter list/card paddings, and a 52 dp top app bar. Tablet layout unchanged.
+- Version bumped to **1.20 (versionCode 198)** — stable long-term update.
+
+### Fixed
+- Previous build errors from the density-scaling implementation (interface-based `Density` from `androidx.compose.ui.unit`).
+- Adaptive launcher-icon crash risk in the About sheet (safe branded fallback instead of `painterResource`).
+
+---
+
 ## 1.12.17
 
 ### Added
