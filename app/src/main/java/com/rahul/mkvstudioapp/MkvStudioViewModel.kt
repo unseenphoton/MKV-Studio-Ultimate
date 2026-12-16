@@ -193,7 +193,10 @@ class MkvStudioViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun restoreRetainedState() {
-        val raw = prefs.getString("session_snapshot_v1", null) ?: return
+        // v2 snapshot: v1 snapshots are intentionally IGNORED (they can
+        // be restored by Auto Backup onto a fresh install referencing
+        // stale cache paths -- a security/correctness hazard).
+        val raw = prefs.getString("session_snapshot_v2", null) ?: return
         try {
             val root = JSONObject(raw)
             selectedTab = root.optInt("selectedTab", 0).coerceIn(0, 6)
@@ -284,13 +287,10 @@ class MkvStudioViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
 
-            root.optJSONArray("batchUris")?.let { arr ->
-                batchUris.clear()
-                for (i in 0 until arr.length()) {
-                    val uStr = arr.optString(i, "")
-                    if (uStr.isNotBlank()) batchUris.add(Uri.parse(uStr))
-                }
-            }
+            // Batch URIs are intentionally NOT restored: their grants
+            // are dead after reinstall/restore, and resurrecting them
+            // surfaces files the user never re-approved on this install.
+            batchUris.clear()
 
             root.optJSONArray("inputFiles")?.let { arr ->
                 inputFiles.clear()
@@ -298,11 +298,18 @@ class MkvStudioViewModel(app: Application) : AndroidViewModel(app) {
                     val fObj = arr.optJSONObject(i) ?: continue
                     val path = fObj.optString("path", "")
                     val file = File(path)
-                    if (path.isNotBlank() && file.exists()) {
+                    val snapName = fObj.optString("name", file.name)
+                    // Require the cache file to still be the file the
+                    // snapshot recorded (guards path collisions after
+                    // reinstall when cache names repeat).
+                    if (path.isNotBlank() && file.exists() &&
+                        (snapName.isBlank() || file.name.endsWith("-" + snapName) ||
+                            file.name == snapName)
+                    ) {
                         inputFiles.add(
                             InputMediaFile(
                                 index = fObj.optInt("index", i),
-                                name = fObj.optString("name", file.name),
+                                name = snapName.ifBlank { file.name },
                                 cacheFile = file
                             )
                         )
@@ -522,7 +529,7 @@ class MkvStudioViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 })
             }
-            prefs.edit().putString("session_snapshot_v1", root.toString()).apply()
+            prefs.edit().putString("session_snapshot_v2", root.toString()).apply()
         } catch (_: Exception) {
         }
     }
@@ -607,6 +614,7 @@ class MkvStudioViewModel(app: Application) : AndroidViewModel(app) {
             try { f.delete() } catch (_: Exception) { }
         }
         try {
+            prefs.edit().remove("session_snapshot_v2").apply()
             prefs.edit().remove("session_snapshot_v1").apply()
         } catch (_: Exception) {
         }
