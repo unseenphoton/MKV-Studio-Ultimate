@@ -144,7 +144,7 @@ fun BatchQueueTab(
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 10.dp),
+        modifier = Modifier.fillMaxSize().padding(horizontal = if (isCompactPhone()) 8.dp else 14.dp, vertical = if (isCompactPhone()) 6.dp else 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
@@ -154,7 +154,7 @@ fun BatchQueueTab(
                     .animateContentSize(spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)),
                 shape = MaterialTheme.shapes.medium
             ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(modifier = Modifier.padding(if (isCompactPhone()) 8.dp else 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Rounded.PlaylistPlay, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Text("Batch Episode Processor", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -286,7 +286,7 @@ fun AttachmentsTab(
     val hasCoverArt = attachments.any { it.isCoverArt || isImageAttachment(it) }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 10.dp),
+        modifier = Modifier.fillMaxSize().padding(horizontal = if (isCompactPhone()) 8.dp else 14.dp, vertical = if (isCompactPhone()) 6.dp else 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
@@ -296,7 +296,7 @@ fun AttachmentsTab(
                     .animateContentSize(spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)),
                 shape = MaterialTheme.shapes.medium
             ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(modifier = Modifier.padding(if (isCompactPhone()) 8.dp else 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Rounded.AttachFile, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Text("Thumbnails, Cover Art & Fonts", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
