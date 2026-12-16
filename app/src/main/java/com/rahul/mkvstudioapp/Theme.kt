@@ -5,6 +5,8 @@ import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.platform.LocalDensity
@@ -323,6 +325,14 @@ fun isWideLayout(): Boolean {
 
 /** Short landscape (phones rotated / tablets short height): tighter
  *  list padding so more cards fit on screen at once. */
+/** Compact phone portrait: narrow width OR short height. */
+@Composable
+fun isCompactPhone(): Boolean {
+    val cfg = androidx.compose.ui.platform.LocalConfiguration.current
+    return cfg.screenWidthDp < 380 ||
+        (cfg.screenWidthDp < 600 && cfg.screenHeightDp < 700)
+}
+
 @Composable
 fun isLandscapeShort(): Boolean {
     val cfg = androidx.compose.ui.platform.LocalConfiguration.current
@@ -519,10 +529,16 @@ fun ThemeAppearanceSelector(
                         count = AppThemeMode.entries.size
                     ),
                     label = {
+                        val narrow = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 380
                         Text(
                             text = mode.label,
                             maxLines = 1,
-                            style = MaterialTheme.typography.labelMedium
+                            softWrap = false,
+                            style = if (narrow) {
+                                MaterialTheme.typography.labelSmall
+                            } else {
+                                MaterialTheme.typography.labelMedium
+                            }
                         )
                     }
                 )
@@ -624,11 +640,14 @@ fun ThemeAppearanceSelector(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
+            val accentCols = if (
+                androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 380
+            ) 3 else 4
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
-                maxItemsInEachRow = 4
+                maxItemsInEachRow = accentCols
             ) {
                 AppAccent.entries.forEach { accentItem ->
                     val swatchColor = accentSwatchColor(
@@ -861,9 +880,12 @@ fun ThemeAppearanceBottomSheet(
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
+        // Scrollable so EVERY theme/accent/slider is reachable on small
+        // or short screens (previously overflow was clipped off-screen).
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
