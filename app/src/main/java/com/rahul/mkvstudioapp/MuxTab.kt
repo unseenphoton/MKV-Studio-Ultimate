@@ -140,12 +140,12 @@ fun MuxTab(
         )
     }
 
-    val listHPad = if (isLandscapeShort()) 10.dp else 14.dp
-    val listVPad = if (isLandscapeShort()) 6.dp else 10.dp
+    val listHPad = if (isCompactPhone()) 8.dp else if (isLandscapeShort()) 10.dp else 14.dp
+    val listVPad = if (isCompactPhone()) 6.dp else if (isLandscapeShort()) 6.dp else 10.dp
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize().padding(horizontal = listHPad, vertical = listVPad),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(if (isCompactPhone()) 8.dp else 12.dp)
     ) {
         item(key = "mux_actions") {
             Row(
@@ -156,7 +156,7 @@ fun MuxTab(
                 FilledTonalButton(
                     onClick = onAddSource,
                     enabled = !isBusy,
-                    modifier = Modifier.weight(1f).height(46.dp)
+                    modifier = Modifier.weight(1f).height(if (isCompactPhone()) 40.dp else 46.dp)
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
@@ -165,7 +165,7 @@ fun MuxTab(
                 OutlinedButton(
                     onClick = onClearAll,
                     enabled = !isBusy && inputFiles.isNotEmpty(),
-                    modifier = Modifier.height(46.dp)
+                    modifier = Modifier.height(if (isCompactPhone()) 40.dp else 46.dp)
                 ) {
                     Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
