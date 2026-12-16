@@ -41,7 +41,7 @@ object AppInfo {
 }
 
 /** Latest-release info fetched from GitHub. */
-data class LatestRelease(val tag: String, val url: String, val error: String? = null)
+data class LatestRelease(val tag: String = "", val url: String = AppInfo.RELEASES_URL, val error: String? = null)
 
 /** Parse "v1.20" / "1.20.1" into comparable int triple. */
 internal fun parseVersionTag(tag: String): IntArray {
@@ -61,7 +61,7 @@ internal fun isNewer(a: String, b: String): Boolean {
 }
 
 @Composable
-fun rememberUpdateCheck(currentVersion: String): Pair<LatestRelease?, Boolean, () -> Unit> {
+fun rememberUpdateCheck(currentVersion: String): Triple<LatestRelease?, Boolean, () -> Unit> {
     val scope = rememberCoroutineScope()
     var release by remember { mutableStateOf<LatestRelease?>(null) }
     var loading by remember { mutableStateOf(false) }
@@ -106,7 +106,7 @@ private val appFeatures = listOf(
     FeatureEntry(Icons.Rounded.Movie, "MKV Muxing", "Combine video, audio, subtitle & attachment tracks into MKV, MP4, WEBM and more -- codec-aware copy or re-encode."),
     FeatureEntry(Icons.Rounded.Tune, "Precision Tracks", "Per-track codec, language, default & forced flags with full ffmpeg command preview."),
     FeatureEntry(Icons.Rounded.Info, "MediaInfo & More Info", "Deep container/track inspection plus custom key-value metadata for any target."),
-    FeatureEntry(Icons.Rounded.Scissors, "Split / Cut", "Frame-accurate cutting with re-encode or lossless segment export, chapter keeping."),
+    FeatureEntry(Icons.Rounded.ContentCut, "Split / Cut", "Frame-accurate cutting with re-encode or lossless segment export, chapter keeping."),
     FeatureEntry(Icons.Rounded.Download, "Track Extraction", "Extract any audio/subtitle track to AAC, FLAC, OPUS, MP3, SRT, ASS, VTT and more."),
     FeatureEntry(Icons.Rounded.Bookmarks, "Chapters", "Chapter editor & generator -- manual, import/export, or auto-generate by interval & count."),
     FeatureEntry(Icons.Rounded.Label, "Rich Tagging", "General, Cast & Crew and Series metadata (Title, Artist, Season, Episode, Genre, Year...) written straight into the container."),
@@ -121,6 +121,7 @@ private val appFeatures = listOf(
  * Professional About sheet: identity, version, in-app update
  * notification, GitHub links and the full feature highlights.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AboutSheet(onDismiss: () -> Unit) {
     val context = LocalContext.current
