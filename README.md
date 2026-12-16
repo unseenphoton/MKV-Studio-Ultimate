@@ -23,14 +23,12 @@
 ---
 
 
-### What'''s new in 1.12.17
-- Universal imports: standalone subtitles/audio and other files route to tracks or attachments automatically; nothing is silently dropped.
-- Standalone SRT is repaired on import (BOM/encoding/timestamps/cues) and stays SRT in MKV output; MP4 uses mov_text automatically.
-- No video re-encode unless the target codec is changed or crop/mirror is used; original frame rate is preserved on re-encodes.
-- Website-style language picker with type-to-replace search, scrollable results, pinned/recent/common groups.
-- Drag-to-reorder tracks/chapters, swipe/handle delete with confirmation, per-file queue removal, and long-press icon tooltips.
-- Premium UI polish, optional Modern Glass style, random icon/wordmark splash, improved phone/tablet and landscape layouts.
-- Log search/filter, selectable logs, copy selected/all, and filtered export.
+### 🚀 What\'s new in 1.12.17 — Made for Every Screen, Every File
+
+> 📱 **Phone or tablet, portrait or landscape** — MKV Studio Ultimate adapts beautifully: centred layouts, zoomed-out landscape density so you see more at once, and touch-friendly controls everywhere.  
+> ✨ **Modern Glass UI** — frosted translucent cards, 24 accents + custom hue/saturation/brightness, Dynamic Colour, true-black AMOLED, animated tabs, haptics, and a random splash on every launch.  
+> 🎬 **Any file in, any edit out** — mux/tag/split/extract/merge any video, audio, subtitle, image, font, or data file (single, grouped, or full queue) with modern FFmpeg under the hood. Standalone SRT is repaired on import and **stays SRT** in MKV output.  
+> ⚡ **Copy stays copy** — no video re-encode unless you change codec or use crop/mirror, original FPS preserved, fastest available encoder on this build.
 
 ## ✨ What You Can Do
 
