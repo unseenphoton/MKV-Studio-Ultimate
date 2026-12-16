@@ -8,6 +8,12 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -17,6 +23,15 @@ import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -52,13 +67,23 @@ fun MuxTab(
     isBusy: Boolean,
     onAddSource: () -> Unit,
     onClearAll: () -> Unit,
+    onRemoveSource: (Int) -> Unit = {},
     onStartMux: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val haptic = LocalHapticFeedback.current
     val listState = rememberLazyListState()
     var showVideoOptions by remember { mutableStateOf(false) }
     var showCmdPreview by remember { mutableStateOf(false) }
     val expandedTrackIds = remember { mutableStateMapOf<String, Boolean>() }
+    var focusedField by remember { mutableStateOf<String?>(null) }
+    var draggingTrackUid by remember { mutableStateOf<String?>(null) }
+    var dragOffsetPx by remember { mutableFloatStateOf(0f) }
+    var swipeOffsetPx by remember { mutableFloatStateOf(0f) }
+    var pendingDeleteTrackUid by remember { mutableStateOf<String?>(null) }
+    val busyState by rememberUpdatedState(isBusy)
     val extensions = listOf(".mkv", ".mp4", ".webm", ".mov", ".ts", ".mka", ".m4a", ".ogg", ".opus", ".flac")
 
     val trackItemOffset = if (inputFiles.isNotEmpty()) 2 else 1
@@ -77,9 +102,48 @@ fun MuxTab(
         }
     }
 
+    // Delete confirmation (swipe handle sideways OR trash button).
+    val pendingTrack = pendingDeleteTrackUid?.let { uid ->
+        tracks.firstOrNull { it.uid == uid }
+    }
+    if (pendingTrack != null) {
+        AlertDialog(
+            onDismissRequest = { pendingDeleteTrackUid = null },
+            title = { Text("Delete this track?") },
+            text = {
+                Text(
+                    "${pendingTrack.type.uppercase()} (${pendingTrack.codec})" +
+                        (if (pendingTrack.title.isNotBlank()) " — ${pendingTrack.title}" else "") +
+                        "\nIt will be removed from the mux. Your source file stays untouched."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val cur = tracks.indexOfFirst { it.uid == pendingTrack.uid }
+                        if (cur >= 0) {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            tracks.removeAt(cur)
+                        }
+                        pendingDeleteTrackUid = null
+                    }
+                ) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteTrackUid = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    val listHPad = if (isLandscapeShort()) 10.dp else 14.dp
+    val listVPad = if (isLandscapeShort()) 6.dp else 10.dp
     LazyColumn(
         state = listState,
-        modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 10.dp),
+        modifier = Modifier.fillMaxSize().padding(horizontal = listHPad, vertical = listVPad),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item(key = "mux_actions") {
@@ -109,6 +173,47 @@ fun MuxTab(
             }
         }
 
+        if (tracks.isNotEmpty()) {
+            item(key = "mux_select_row") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Tracks (${tracks.count { it.isSelected }}/${tracks.size} selected)",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        onClick = {
+                            tracks.indices.forEach { i ->
+                                tracks[i] = tracks[i].copy(isSelected = true)
+                            }
+                        },
+                        enabled = !isBusy
+                    ) { Text("All") }
+                    TextButton(
+                        onClick = {
+                            tracks.indices.forEach { i ->
+                                tracks[i] = tracks[i].copy(isSelected = false)
+                            }
+                        },
+                        enabled = !isBusy
+                    ) { Text("None") }
+                    TextButton(
+                        onClick = {
+                            tracks.indices.forEach { i ->
+                                tracks[i] = tracks[i].copy(isSelected = !tracks[i].isSelected)
+                            }
+                        },
+                        enabled = !isBusy
+                    ) { Text("Invert") }
+                }
+            }
+        }
+
         if (inputFiles.isNotEmpty()) {
             item(key = "mux_sources") {
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
@@ -122,11 +227,28 @@ fun MuxTab(
                             color = MaterialTheme.colorScheme.primary
                         )
                         inputFiles.forEach { f ->
-                            Text(
-                                "[${f.index}] ${f.name}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "[${f.index}] ${f.name}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IconButton(
+                                    onClick = { onRemoveSource(f.index) },
+                                    enabled = !isBusy,
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Clear,
+                                        contentDescription = "Remove ${f.name} and its tracks",
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -146,22 +268,51 @@ fun MuxTab(
                 else -> Icons.Rounded.Tune
             }
             val codecChoices = when (track.type.lowercase()) {
-                "video" -> listOf("copy", "libx264", "libx265", "libvpx-vp9")
+                "video" -> listOf("copy", "libvpx-vp9", "libaom-av1", "mpeg4")
                 "audio" -> listOf("copy", "aac", "libopus", "ac3", "eac3", "flac", "libmp3lame")
                 "subtitle" -> listOf("copy", "srt", "ass", "webvtt", "mov_text")
                 else -> listOf("copy")
             }
 
+            val isEditingThisTrack = focusedField?.startsWith("$trackKey|") == true
             GlassCard(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .then(
+                        if (isEditingThisTrack) {
+                            Modifier.border(
+                                width = 1.5.dp,
+                                color = MaterialTheme.colorScheme.primary,
+                                shape = MaterialTheme.shapes.large
+                            )
+                        } else {
+                            Modifier
+                        }
+                    )
                     .animateItem(
-                        fadeInSpec = null,
-                        fadeOutSpec = null,
-                        placementSpec = spring(
+                        fadeInSpec = spring(
                             dampingRatio = Spring.DampingRatioLowBouncy,
                             stiffness = Spring.StiffnessMediumLow
+                        ),
+                        fadeOutSpec = spring(
+                            dampingRatio = Spring.DampingRatioLowBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        ),
+                        placementSpec = spring(
+                            dampingRatio = Spring.DampingRatioLowBouncy,
+                            stiffness = Spring.StiffnessLow
                         )
+                    )
+                    .then(
+                        if (draggingTrackUid == trackKey) {
+                            Modifier.graphicsLayer {
+                                translationY = dragOffsetPx
+                                translationX = swipeOffsetPx
+                                shadowElevation = 12.dp.toPx()
+                            }
+                        } else {
+                            Modifier
+                        }
                     )
                     .animateContentSize(spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow))
             ) {
@@ -193,39 +344,133 @@ fun MuxTab(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        IconButton(onClick = { expandedTrackIds[trackKey] = !isExpanded }) {
+                        // Long-press drag handle: drag to reorder live.
+                        Box(
+                            modifier = Modifier
+                                .size(width = 28.dp, height = 46.dp)
+                                .pointerInput(trackKey) {
+                                    if (busyState) return@pointerInput
+                                    detectDragGesturesAfterLongPress(
+                                        onDragStart = {
+                                            draggingTrackUid = trackKey
+                                            dragOffsetPx = 0f
+                                            swipeOffsetPx = 0f
+                                        },
+                                        onDragEnd = {
+                                            // Sideways swipe past threshold
+                                            // asks for delete confirmation.
+                                            if (kotlin.math.abs(swipeOffsetPx) > 120.dp.toPx()) {
+                                                pendingDeleteTrackUid = trackKey
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            }
+                                            draggingTrackUid = null
+                                            dragOffsetPx = 0f
+                                            swipeOffsetPx = 0f
+                                        },
+                                        onDragCancel = {
+                                            draggingTrackUid = null
+                                            dragOffsetPx = 0f
+                                            swipeOffsetPx = 0f
+                                        },
+                                        onDrag = { change, dragAmount ->
+                                            change.consume()
+                                            // Horizontal dominates -> swipe-to-delete mode
+                                            // (card follows finger sideways);
+                                            // vertical -> reorder mode.
+                                            if (kotlin.math.abs(dragAmount.x) > kotlin.math.abs(dragAmount.y)) {
+                                                swipeOffsetPx += dragAmount.x
+                                            } else {
+                                                dragOffsetPx += dragAmount.y
+                                                swipeOffsetPx = 0f
+                                            }
+                                            // Swap whenever the drag crosses
+                                            // roughly half a card (~90dp);
+                                            // animateItem slides the layout.
+                                            val threshold = 90.dp.toPx()
+                                            var guard = 0
+                                            while (dragOffsetPx > threshold && guard < 10) {
+                                                val cur = tracks.indexOfFirst { it.uid == trackKey }
+                                                if (cur in 0 until tracks.lastIndex) {
+                                                    tracks.add(cur + 1, tracks.removeAt(cur))
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    dragOffsetPx -= threshold
+                                                } else break
+                                                guard++
+                                            }
+                                            while (dragOffsetPx < -threshold && guard < 20) {
+                                                val cur = tracks.indexOfFirst { it.uid == trackKey }
+                                                if (cur > 0) {
+                                                    tracks.add(cur - 1, tracks.removeAt(cur))
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    dragOffsetPx += threshold
+                                                } else break
+                                                guard++
+                                            }
+                                        }
+                                    )
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
                             Icon(
-                                imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.Tune,
-                                contentDescription = "Track Flags & Properties"
+                                imageVector = Icons.Rounded.DragHandle,
+                                contentDescription = "Drag to reorder track",
+                                tint = if (draggingTrackUid == trackKey) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.size(22.dp)
                             )
                         }
-                        IconButton(
-                            onClick = {
-                                if (index > 0) {
-                                    val targetIdx = index - 1
-                                    tracks.add(targetIdx, tracks.removeAt(index))
-                                    scope.launch {
-                                        listState.animateScrollToItem((trackItemOffset + targetIdx).coerceAtLeast(0))
-                                    }
-                                }
-                            },
-                            enabled = index > 0 && !isBusy
-                        ) {
-                            Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move Up")
+                        AppTooltip(if (isExpanded) "Collapse track details" else "Expand track flags & properties") {
+                            IconButton(onClick = { expandedTrackIds[trackKey] = !isExpanded }) {
+                                Icon(
+                                    imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.Tune,
+                                    contentDescription = "Track Flags & Properties"
+                                )
+                            }
                         }
-                        IconButton(
-                            onClick = {
-                                if (index < tracks.size - 1) {
-                                    val targetIdx = index + 1
-                                    tracks.add(targetIdx, tracks.removeAt(index))
-                                    scope.launch {
-                                        listState.animateScrollToItem(trackItemOffset + targetIdx)
+                        AppTooltip("Delete track (asks to confirm) — or drag handle sideways") {
+                            IconButton(
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    pendingDeleteTrackUid = trackKey
+                                },
+                                enabled = !isBusy
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = "Delete track"
+                                )
+                            }
+                        }
+                        AppTooltip("Move track up") {
+                            IconButton(
+                                onClick = {
+                                    val cur = tracks.indexOfFirst { it.uid == trackKey }
+                                    if (cur > 0) {
+                                        tracks.add(cur - 1, tracks.removeAt(cur))
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     }
-                                }
-                            },
-                            enabled = index < tracks.size - 1 && !isBusy
-                        ) {
-                            Icon(Icons.Rounded.ArrowDownward, contentDescription = "Move Down")
+                                },
+                                enabled = index > 0 && !isBusy
+                            ) {
+                                Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move Up")
+                            }
+                        }
+                        AppTooltip("Move track down") {
+                            IconButton(
+                                onClick = {
+                                    val cur = tracks.indexOfFirst { it.uid == trackKey }
+                                    if (cur in 0 until tracks.lastIndex) {
+                                        tracks.add(cur + 1, tracks.removeAt(cur))
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                },
+                                enabled = index < tracks.size - 1 && !isBusy
+                            ) {
+                                Icon(Icons.Rounded.ArrowDownward, contentDescription = "Move Down")
+                            }
                         }
                     }
 
@@ -234,6 +479,9 @@ fun MuxTab(
                             value = track.title,
                             onValueChange = { tracks[index] = track.copy(title = it) },
                             label = { Text("Track Title") },
+                            modifier = Modifier.weight(1.5f).onFocusChanged { st ->
+                                focusedField = if (st.isFocused) "$trackKey|title" else null
+                            },
                             trailingIcon = {
                                 if (track.title.isNotEmpty()) {
                                     IconButton(onClick = { tracks[index] = track.copy(title = "") }) {
@@ -244,8 +492,9 @@ fun MuxTab(
                                     }
                                 }
                             },
-                            modifier = Modifier.weight(1.5f),
-                            singleLine = true
+                            singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                        keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }, onDone = { focusManager.clearFocus(); keyboardController?.hide() }),
                         )
                         OutlinedTextField(
                             value = track.trackId,
@@ -257,8 +506,20 @@ fun MuxTab(
                                 )
                             },
                             label = { Text("Track ID") },
+                            trailingIcon = {
+                                if (track.trackId.isNotEmpty()) {
+                                    IconButton(onClick = { tracks[index] = track.copy(trackId = "") }) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Clear,
+                                            contentDescription = "Clear field"
+                                        )
+                                    }
+                                }
+                            },
                             modifier = Modifier.weight(1f),
-                            singleLine = true
+                            singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                        keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }, onDone = { focusManager.clearFocus(); keyboardController?.hide() }),
                         )
                     }
 
@@ -284,39 +545,108 @@ fun MuxTab(
                             modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            LanguageDropdown(
-                                selectedLang = track.language,
-                                trackType = track.type
-                            ) { newLang ->
-                                tracks[index] = track.copy(language = newLang)
+                            androidx.compose.foundation.layout.Box(
+                                modifier = Modifier.onFocusChanged { st ->
+                                    focusedField = if (st.isFocused) "$trackKey|language" else if (focusedField == "$trackKey|language") null else focusedField
+                                }
+                            ) {
+                                LanguageDropdown(
+                                    selectedLang = track.language,
+                                    trackType = track.type
+                                ) { newLang ->
+                                    tracks[index] = track.copy(language = newLang)
+                                }
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedTextField(
                                     value = track.delayMs,
                                     onValueChange = { tracks[index] = track.copy(delayMs = it) },
                                     label = { Text("Delay (ms)") },
-                                    modifier = Modifier.weight(1f),
-                                    singleLine = true
+                                    trailingIcon = {
+                                        if (track.delayMs.isNotEmpty()) {
+                                            IconButton(onClick = { tracks[index] = track.copy(delayMs = "") }) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Clear,
+                                                    contentDescription = "Clear field"
+                                                )
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f).onFocusChanged { st ->
+                                        focusedField = if (st.isFocused) "$trackKey|delay" else null
+                                    },
+                                    singleLine = true,
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }, onDone = { focusManager.clearFocus(); keyboardController?.hide() }),
                                 )
                                 if (track.type.equals("audio", true)) {
                                     OutlinedTextField(
                                         value = track.pitchSemitones,
                                         onValueChange = { tracks[index] = track.copy(pitchSemitones = it) },
                                         label = { Text("Pitch (semitones)") },
-                                        modifier = Modifier.weight(1f),
-                                        singleLine = true
+                                        trailingIcon = {
+                                            if (track.pitchSemitones.isNotEmpty()) {
+                                                IconButton(onClick = { tracks[index] = track.copy(pitchSemitones = "") }) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Clear,
+                                                        contentDescription = "Clear field"
+                                                    )
+                                                }
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f).onFocusChanged { st ->
+                                            focusedField = if (st.isFocused) "$trackKey|pitch" else null
+                                        },
+                                        singleLine = true,
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                                    keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }, onDone = { focusManager.clearFocus(); keyboardController?.hide() }),
                                     )
                                 } else {
                                     OutlinedTextField(
                                         value = track.stretchFactor,
                                         onValueChange = { tracks[index] = track.copy(stretchFactor = it) },
                                         label = { Text("Stretch (1.0)") },
-                                        modifier = Modifier.weight(1f),
-                                        singleLine = true
+                                        trailingIcon = {
+                                            if (track.stretchFactor.isNotEmpty()) {
+                                                IconButton(onClick = { tracks[index] = track.copy(stretchFactor = "") }) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Clear,
+                                                        contentDescription = "Clear field"
+                                                    )
+                                                }
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f).onFocusChanged { st ->
+                                            focusedField = if (st.isFocused) "$trackKey|stretch" else null
+                                        },
+                                        singleLine = true,
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                                    keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }, onDone = { focusManager.clearFocus(); keyboardController?.hide() }),
                                     )
                                 }
                             }
                             if (track.type.equals("video", true)) {
+                                // Frame rate: original source fps is kept on every
+                                // re-encode (crop/mirror/codec) instead of
+                                // ffmpeg's 30 fps default. "Auto" opts out.
+                                val fpsLabel = when (track.frameRateMode) {
+                                    "Auto" -> "Auto (ffmpeg default)"
+                                    else -> formatFpsForDisplay(track.sourceFrameRate).ifBlank { "Original (detected)" }
+                                }
+                                Text(
+                                    "Frame Rate — $fpsLabel",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf("Original", "Auto").forEach { m ->
+                                        FilterChip(
+                                            selected = track.frameRateMode == m,
+                                            onClick = { tracks[index] = track.copy(frameRateMode = m) },
+                                            label = { Text(if (m == "Original") "Keep Original FPS" else "Auto") }
+                                        )
+                                    }
+                                }
                                 Text("Mirror Video", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     listOf("None", "Horizontal", "Vertical", "Both").forEach { m ->
@@ -334,10 +664,10 @@ fun MuxTab(
                                 )
                                 if (track.cropEnabled) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        OutlinedTextField(track.cropW, { tracks[index] = track.copy(cropW = it) }, label = { Text("W") }, modifier = Modifier.weight(1f), singleLine = true)
-                                        OutlinedTextField(track.cropH, { tracks[index] = track.copy(cropH = it) }, label = { Text("H") }, modifier = Modifier.weight(1f), singleLine = true)
-                                        OutlinedTextField(track.cropX, { tracks[index] = track.copy(cropX = it) }, label = { Text("X") }, modifier = Modifier.weight(1f), singleLine = true)
-                                        OutlinedTextField(track.cropY, { tracks[index] = track.copy(cropY = it) }, label = { Text("Y") }, modifier = Modifier.weight(1f), singleLine = true)
+                                        OutlinedTextField(track.cropW, { tracks[index] = track.copy(cropW = it) }, label = { Text("W") }, modifier = Modifier.weight(1f), trailingIcon = { if (track.cropW.isNotEmpty()) IconButton(onClick = { tracks[index] = track.copy(cropW = "") }) { Icon(imageVector = Icons.Rounded.Clear, contentDescription = "Clear field") } }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next), keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }, onDone = { focusManager.clearFocus(); keyboardController?.hide() }))
+                                        OutlinedTextField(track.cropH, { tracks[index] = track.copy(cropH = it) }, label = { Text("H") }, modifier = Modifier.weight(1f), trailingIcon = { if (track.cropH.isNotEmpty()) IconButton(onClick = { tracks[index] = track.copy(cropH = "") }) { Icon(imageVector = Icons.Rounded.Clear, contentDescription = "Clear field") } }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next), keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }, onDone = { focusManager.clearFocus(); keyboardController?.hide() }))
+                                        OutlinedTextField(track.cropX, { tracks[index] = track.copy(cropX = it) }, label = { Text("X") }, modifier = Modifier.weight(1f), trailingIcon = { if (track.cropX.isNotEmpty()) IconButton(onClick = { tracks[index] = track.copy(cropX = "") }) { Icon(imageVector = Icons.Rounded.Clear, contentDescription = "Clear field") } }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next), keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }, onDone = { focusManager.clearFocus(); keyboardController?.hide() }))
+                                        OutlinedTextField(track.cropY, { tracks[index] = track.copy(cropY = it) }, label = { Text("Y") }, modifier = Modifier.weight(1f), trailingIcon = { if (track.cropY.isNotEmpty()) IconButton(onClick = { tracks[index] = track.copy(cropY = "") }) { Icon(imageVector = Icons.Rounded.Clear, contentDescription = "Clear field") } }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next), keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }, onDone = { focusManager.clearFocus(); keyboardController?.hide() }))
                                     }
                                 }
                             }
@@ -345,13 +675,52 @@ fun MuxTab(
                                 value = track.handlerName,
                                 onValueChange = { tracks[index] = track.copy(handlerName = it) },
                                 label = { Text("Handler Name") },
+                                trailingIcon = {
+                                    if (track.handlerName.isNotEmpty()) {
+                                        IconButton(onClick = { tracks[index] = track.copy(handlerName = "") }) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Clear,
+                                                contentDescription = "Clear field"
+                                            )
+                                        }
+                                    }
+                                },
                                 modifier = Modifier.fillMaxWidth(),
-                                singleLine = true
+                                singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                            keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }, onDone = { focusManager.clearFocus(); keyboardController?.hide() }),
                             )
                         }
                     }
 
-                    Text("Target Codec / Format", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Target Codec / Format", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        val willReencode = trackWillReencode(track)
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            color = if (willReencode) {
+                                MaterialTheme.colorScheme.tertiaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.primaryContainer
+                            }
+                        ) {
+                            Text(
+                                text = if (willReencode) "Re-encode" else "Copy (no re-encode)",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (willReencode) {
+                                    MaterialTheme.colorScheme.onTertiaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                },
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -422,8 +791,8 @@ fun MuxTab(
                                 }
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedTextField(value = displayWidth, onValueChange = onDisplayWidthChange, label = { Text("Width") }, modifier = Modifier.weight(1f), singleLine = true)
-                                OutlinedTextField(value = displayHeight, onValueChange = onDisplayHeightChange, label = { Text("Height") }, modifier = Modifier.weight(1f), singleLine = true)
+                                OutlinedTextField(value = displayWidth, onValueChange = onDisplayWidthChange, label = { Text("Width") }, modifier = Modifier.weight(1f), trailingIcon = { if (displayWidth.isNotEmpty()) IconButton(onClick = { onDisplayWidthChange("") }) { Icon(imageVector = Icons.Rounded.Clear, contentDescription = "Clear field") } }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next), keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }, onDone = { focusManager.clearFocus(); keyboardController?.hide() }))
+                                OutlinedTextField(value = displayHeight, onValueChange = onDisplayHeightChange, label = { Text("Height") }, modifier = Modifier.weight(1f), trailingIcon = { if (displayHeight.isNotEmpty()) IconButton(onClick = { onDisplayHeightChange("") }) { Icon(imageVector = Icons.Rounded.Clear, contentDescription = "Clear field") } }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next), keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }, onDone = { focusManager.clearFocus(); keyboardController?.hide() }))
                             }
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 listOf("Keep", "0", "90", "180", "270").forEach { rot ->
@@ -446,8 +815,20 @@ fun MuxTab(
                 value = outputName,
                 onValueChange = onOutputNameChange,
                 label = { Text("Output File Name & Extension") },
+                trailingIcon = {
+                    if (outputName.isNotEmpty()) {
+                        IconButton(onClick = { onOutputNameChange("") }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Clear,
+                                contentDescription = "Clear field"
+                            )
+                        }
+                    }
+                },
                 modifier = Modifier.fillMaxWidth(),
-                singleLine = true
+                singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+            keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }, onDone = { focusManager.clearFocus(); keyboardController?.hide() }),
             )
         }
 
