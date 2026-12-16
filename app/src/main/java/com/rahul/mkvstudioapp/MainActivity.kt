@@ -48,6 +48,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalView
@@ -91,14 +92,29 @@ class MainActivity : ComponentActivity() {
             }
 
             MkvStudioTheme(settings = themeSettings) {
-                MkvStudioWorkstationApp(
-                    themeSettings = themeSettings,
-                    onThemeSettingsChange = { updated ->
-                        themeSettings = updated
-                        ThemePrefs.save(this@MainActivity, updated)
-                    },
-                    vm = viewModel
-                )
+                // Phone-first density scaling: on compact phones every dp
+                // renders ~12% smaller, so cards, buttons and gaps consume
+                // noticeably less vertical space. fontScale is compensated
+                // so TEXT stays the same physical size -- only spacing,
+                // paddings, chips and controls shrink. Tablet untouched.
+                val compact = isCompactPhone()
+                val baseDensity = LocalDensity.current
+                val density = if (compact) {
+                    object : androidx.compose.ui.unit.Density {
+                        override val density: Float = baseDensity.density * 1.18f
+                        override val fontScale: Float = baseDensity.fontScale / 1.18f
+                    }
+                } else baseDensity
+                androidx.compose.runtime.CompositionLocalProvider(LocalDensity provides density) {
+                    MkvStudioWorkstationApp(
+                        themeSettings = themeSettings,
+                        onThemeSettingsChange = { updated ->
+                            themeSettings = updated
+                            ThemePrefs.save(this@MainActivity, updated)
+                        },
+                        vm = viewModel
+                    )
+                }
             }
         }
     }
@@ -132,6 +148,7 @@ fun MkvStudioWorkstationApp(
     }
     val tabTitles = listOf("Mux", "Tags", "Batch", "Attach", "Chapters", "Tools", "MediaInfo")
     var showAppearanceSheet by remember { mutableStateOf(false) }
+    var showAboutSheet by remember { mutableStateOf(false) }
     var showLogsSheet by remember { mutableStateOf(false) }
     var pickingCoverArt by remember { mutableStateOf(false) }
     var pendingLogExportFile by remember { mutableStateOf<File?>(null) }
@@ -572,6 +589,7 @@ fun MkvStudioWorkstationApp(
             Surface(color = MaterialTheme.colorScheme.surface) {
                 Column(modifier = Modifier.statusBarsPadding()) {
                     TopAppBar(
+                        modifier = Modifier.height(if (isCompactPhone()) 52.dp else 64.dp),
                         title = { Text("MKV Studio Ultimate", fontWeight = FontWeight.Bold, maxLines = 1, style = MaterialTheme.typography.titleMedium) },
                         actions = {
                             IconButton(onClick = { showLogsSheet = true }) {
@@ -584,6 +602,12 @@ fun MkvStudioWorkstationApp(
                                 Icon(
                                     imageVector = Icons.Rounded.Palette,
                                     contentDescription = "Appearance & Colors"
+                                )
+                            }
+                            IconButton(onClick = { showAboutSheet = true }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Info,
+                                    contentDescription = "About, Features & Updates"
                                 )
                             }
                         },
@@ -1210,6 +1234,9 @@ fun MkvStudioWorkstationApp(
             }
         }
 
+        if (showAboutSheet) {
+            AboutSheet(onDismiss = { showAboutSheet = false })
+        }
         if (showAppearanceSheet) {
             ThemeAppearanceBottomSheet(
                 settings = themeSettings,
