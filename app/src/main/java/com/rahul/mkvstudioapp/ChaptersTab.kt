@@ -206,8 +206,8 @@ fun ChaptersTab(
         )
     }
 
-    val listHPad = if (isLandscapeShort()) 10.dp else 14.dp
-    val listVPad = if (isLandscapeShort()) 6.dp else 10.dp
+    val listHPad = if (isCompactPhone()) 8.dp else if (isLandscapeShort()) 10.dp else 14.dp
+    val listVPad = if (isCompactPhone()) 6.dp else if (isLandscapeShort()) 6.dp else 10.dp
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize().padding(horizontal = listHPad, vertical = listVPad),
@@ -220,7 +220,7 @@ fun ChaptersTab(
                     .animateContentSize(spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)),
                 shape = MaterialTheme.shapes.medium
             ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(modifier = Modifier.padding(if (isCompactPhone()) 8.dp else 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Rounded.Bookmarks, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Text("Chapter Editor & Generator", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
@@ -361,7 +361,7 @@ fun ChaptersTab(
                     .animateContentSize(spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)),
                 shape = MaterialTheme.shapes.medium
             ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(modifier = Modifier.padding(if (isCompactPhone()) 8.dp else 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -497,7 +497,7 @@ fun ChaptersTab(
         if (isBusy) {
             item(key = "chapter_progress") {
                 ElevatedCard(modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(modifier = Modifier.padding(if (isCompactPhone()) 8.dp else 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("Injecting chapters...", style = MaterialTheme.typography.bodySmall)
                             Text(injectPercentText, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
