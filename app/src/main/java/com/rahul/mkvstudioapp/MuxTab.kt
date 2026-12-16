@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.graphics.graphicsLayer
@@ -260,7 +261,12 @@ fun MuxTab(
             key = { _, t -> t.uid }
         ) { index, track ->
             val trackKey = track.uid
-            val isExpanded = expandedTrackIds[trackKey] ?: true
+            // Phone-first default: only the FIRST track starts expanded
+            // on compact phones (pattern discoverable, cards compact);
+            // tablets start all expanded. User toggles persist per uid
+            // for this composition session.
+            val phoneCompact = isCompactPhone()
+            val isExpanded = expandedTrackIds[trackKey] ?: (!phoneCompact || index == 0)
             val trackIcon = when (track.type.lowercase()) {
                 "video" -> Icons.Rounded.Movie
                 "audio" -> Icons.Rounded.Audiotrack
@@ -317,8 +323,8 @@ fun MuxTab(
                     .animateContentSize(spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow))
             ) {
                 Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier.padding(if (isCompactPhone()) 10.dp else 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (isCompactPhone()) 8.dp else 10.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(
@@ -332,17 +338,48 @@ fun MuxTab(
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(Modifier.width(8.dp))
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable {
+                                    expandedTrackIds[trackKey] = !isExpanded
+                                }
+                        ) {
                             Text(
                                 "F${track.fileIndex} • ID:${track.trackId} (S:${track.streamIndex}) • ${track.type.uppercase()} (${track.codec})",
                                 style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
                             )
                             Text(
                                 track.details,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = if (isExpanded) 2 else 1
                             )
+                            if (!isExpanded) {
+                                val summary = buildList {
+                                    if (track.title.isNotBlank()) add(track.title)
+                                    if (track.language.isNotBlank() && track.language != "und") {
+                                        add(track.language)
+                                    }
+                                    val flags = buildList {
+                                        if (track.isDefault) add("Default")
+                                        if (track.isForced) add("Forced")
+                                        if (track.isCommentary) add("Commentary")
+                                    }
+                                    if (flags.isNotEmpty()) add(flags.joinToString("/"))
+                                    add(if (trackWillReencode(track)) "Re-encode" else "Copy")
+                                }.joinToString("  •  ")
+                                if (summary.isNotBlank()) {
+                                    Text(
+                                        text = summary,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
                         }
                         // Long-press drag handle: drag to reorder live.
                         Box(
@@ -791,8 +828,8 @@ fun MuxTab(
                                 }
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedTextField(value = displayWidth, onValueChange = onDisplayWidthChange, label = { Text("Width") }, modifier = Modifier.weight(1f), trailingIcon = { if (displayWidth.isNotEmpty()) IconButton(onClick = { onDisplayWidthChange("") }) { Icon(imageVector = Icons.Rounded.Clear, contentDescription = "Clear field") } }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next), keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }, onDone = { focusManager.clearFocus(); keyboardController?.hide() }))
-                                OutlinedTextField(value = displayHeight, onValueChange = onDisplayHeightChange, label = { Text("Height") }, modifier = Modifier.weight(1f), trailingIcon = { if (displayHeight.isNotEmpty()) IconButton(onClick = { onDisplayHeightChange("") }) { Icon(imageVector = Icons.Rounded.Clear, contentDescription = "Clear field") } }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next), keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }, onDone = { focusManager.clearFocus(); keyboardController?.hide() }))
+                                OutlinedTextField(value = displayWidth, onValueChange = onDisplayWidthChange, label = { Text("Width", maxLines = 1) }, modifier = Modifier.weight(1f), trailingIcon = { if (displayWidth.isNotEmpty()) IconButton(onClick = { onDisplayWidthChange("") }) { Icon(imageVector = Icons.Rounded.Clear, contentDescription = "Clear field") } }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next), keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }, onDone = { focusManager.clearFocus(); keyboardController?.hide() }))
+                                OutlinedTextField(value = displayHeight, onValueChange = onDisplayHeightChange, label = { Text("Height", maxLines = 1) }, modifier = Modifier.weight(1f), trailingIcon = { if (displayHeight.isNotEmpty()) IconButton(onClick = { onDisplayHeightChange("") }) { Icon(imageVector = Icons.Rounded.Clear, contentDescription = "Clear field") } }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next), keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }, onDone = { focusManager.clearFocus(); keyboardController?.hide() }))
                             }
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 listOf("Keep", "0", "90", "180", "270").forEach { rot ->
