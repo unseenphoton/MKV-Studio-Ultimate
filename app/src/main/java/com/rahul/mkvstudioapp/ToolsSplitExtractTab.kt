@@ -916,7 +916,7 @@ fun ToolsSplitExtractTab(
                         OutlinedTextField(
                             value = startTime,
                             onValueChange = { startTime = it },
-                            label = { Text("Start (HH:MM:SS)") },
+                            label = { Text("Start", maxLines = 1) },
                             trailingIcon = {
                                 if (startTime.isNotEmpty()) {
                                     IconButton(onClick = { startTime = "" }) {
@@ -935,7 +935,7 @@ fun ToolsSplitExtractTab(
                         OutlinedTextField(
                             value = endTime,
                             onValueChange = { endTime = it },
-                            label = { Text("End (HH:MM:SS)") },
+                            label = { Text("End", maxLines = 1) },
                             trailingIcon = {
                                 if (endTime.isNotEmpty()) {
                                     IconButton(onClick = { endTime = "" }) {
@@ -1071,7 +1071,8 @@ fun ToolsSplitExtractTab(
                             Text(
                                 "Extract Track(s) (${selectedExtractUids.size} selected)",
                                 style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
                             )
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
