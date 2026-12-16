@@ -7,6 +7,10 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -15,6 +19,14 @@ import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -116,11 +128,19 @@ fun ChaptersTab(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val haptic = LocalHapticFeedback.current
     val listState = rememberLazyListState()
     var intervalMins by remember { mutableStateOf("5") }
     var totalChapters by remember { mutableStateOf("12") }
     var injectProgress by remember { mutableStateOf(0f) }
     var injectPercentText by remember { mutableStateOf("0.00 %") }
+    var draggingChapterUid by remember { mutableStateOf<String?>(null) }
+    var chapterDragOffsetPx by remember { mutableFloatStateOf(0f) }
+    var chapterSwipeOffsetPx by remember { mutableFloatStateOf(0f) }
+    var pendingDeleteChapterUid by remember { mutableStateOf<String?>(null) }
+    val busyState by rememberUpdatedState(isBusy)
 
     val chapterItemOffset = 1
 
@@ -150,9 +170,47 @@ fun ChaptersTab(
         }
     }
 
+    val pendingChapter = pendingDeleteChapterUid?.let { uid ->
+        chapters.firstOrNull { it.uid == uid }
+    }
+    if (pendingChapter != null) {
+        AlertDialog(
+            onDismissRequest = { pendingDeleteChapterUid = null },
+            title = { Text("Delete this chapter?") },
+            text = {
+                Text(
+                    "\"${pendingChapter.title}\" (${pendingChapter.startTime} -> ${pendingChapter.endTime})" +
+                        "\nIt will be removed from the chapter list."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val cur = chapters.indexOfFirst { it.uid == pendingChapter.uid }
+                        if (cur >= 0) {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            chapters.removeAt(cur)
+                            onStatusChange("Chapter deleted.")
+                        }
+                        pendingDeleteChapterUid = null
+                    }
+                ) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteChapterUid = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    val listHPad = if (isLandscapeShort()) 10.dp else 14.dp
+    val listVPad = if (isLandscapeShort()) 6.dp else 10.dp
     LazyColumn(
         state = listState,
-        modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 10.dp),
+        modifier = Modifier.fillMaxSize().padding(horizontal = listHPad, vertical = listVPad),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item(key = "chapter_header") {
@@ -201,6 +259,36 @@ fun ChaptersTab(
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
+                            onClick = {
+                                val sorted = chapters.sortedBy { timestampToMillis(it.startTime) }
+                                chapters.clear()
+                                chapters.addAll(sorted)
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onStatusChange("Chapters sorted by start time.")
+                            },
+                            enabled = !isBusy && chapters.size > 1,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.Sort, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Sort by Start")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                chapters.reverse()
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onStatusChange("Chapters reversed.")
+                            },
+                            enabled = !isBusy && chapters.size > 1,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.SwapVert, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Reverse")
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
                             onClick = { chapterFilePicker.launch(arrayOf("text/*", "application/octet-stream", "*/*")) },
                             enabled = !isBusy,
                             modifier = Modifier.weight(1f)
@@ -229,8 +317,8 @@ fun ChaptersTab(
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(intervalMins, { intervalMins = it }, label = { Text("Interval (Mins)") }, modifier = Modifier.weight(1f), singleLine = true)
-                        OutlinedTextField(totalChapters, { totalChapters = it }, label = { Text("Count") }, modifier = Modifier.weight(1f), singleLine = true)
+                        OutlinedTextField(intervalMins, { intervalMins = it }, label = { Text("Interval (Mins)") }, modifier = Modifier.weight(1f), trailingIcon = { if (intervalMins.isNotEmpty()) IconButton(onClick = { intervalMins = "" }) { Icon(imageVector = Icons.Rounded.Clear, contentDescription = "Clear field") } }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next), keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }, onDone = { focusManager.clearFocus(); keyboardController?.hide() }))
+                        OutlinedTextField(totalChapters, { totalChapters = it }, label = { Text("Count") }, modifier = Modifier.weight(1f), trailingIcon = { if (totalChapters.isNotEmpty()) IconButton(onClick = { totalChapters = "" }) { Icon(imageVector = Icons.Rounded.Clear, contentDescription = "Clear field") } }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next), keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }, onDone = { focusManager.clearFocus(); keyboardController?.hide() }))
                     }
                 }
             }
@@ -238,18 +326,35 @@ fun ChaptersTab(
 
         itemsIndexed(
             items = chapters,
-            key = { idx, _ -> "chap_slot_$idx" }
+            key = { _, ch -> ch.uid }
         ) { idx, ch ->
             ElevatedCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .animateItem(
-                        fadeInSpec = null,
-                        fadeOutSpec = null,
-                        placementSpec = spring(
-                            dampingRatio = Spring.DampingRatioNoBouncy,
+                        fadeInSpec = spring(
+                            dampingRatio = Spring.DampingRatioLowBouncy,
                             stiffness = Spring.StiffnessMediumLow
+                        ),
+                        fadeOutSpec = spring(
+                            dampingRatio = Spring.DampingRatioLowBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        ),
+                        placementSpec = spring(
+                            dampingRatio = Spring.DampingRatioLowBouncy,
+                            stiffness = Spring.StiffnessLow
                         )
+                    )
+                    .then(
+                        if (draggingChapterUid == ch.uid) {
+                            Modifier.graphicsLayer {
+                                translationY = chapterDragOffsetPx
+                                translationX = chapterSwipeOffsetPx
+                                shadowElevation = 12.dp.toPx()
+                            }
+                        } else {
+                            Modifier
+                        }
                     )
                     .animateContentSize(spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)),
                 shape = MaterialTheme.shapes.medium
@@ -262,52 +367,127 @@ fun ChaptersTab(
                     ) {
                         Text("Chapter #${idx + 1}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                         Row {
-                            IconButton(
-                                onClick = {
-                                    if (idx > 0) {
-                                        val targetIdx = idx - 1
-                                        val a = chapters[idx]
-                                        val b = chapters[targetIdx]
-                                        chapters[targetIdx] = a
-                                        chapters[idx] = b
-                                        onStatusChange("Moved chapter to #${targetIdx + 1}")
-                                        scope.launch {
-                                            listState.animateScrollToItem((chapterItemOffset + targetIdx).coerceAtLeast(0))
-                                        }
-                                    }
-                                },
-                                enabled = idx > 0 && !isBusy
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 28.dp, height = 46.dp)
+                                    .pointerInput(ch.uid) {
+                                        if (busyState) return@pointerInput
+                                        detectDragGesturesAfterLongPress(
+                                            onDragStart = {
+                                                draggingChapterUid = ch.uid
+                                                chapterDragOffsetPx = 0f
+                                                chapterSwipeOffsetPx = 0f
+                                            },
+                                            onDragEnd = {
+                                                if (kotlin.math.abs(chapterSwipeOffsetPx) > 110.dp.toPx()) {
+                                                    pendingDeleteChapterUid = ch.uid
+                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                }
+                                                draggingChapterUid = null
+                                                chapterDragOffsetPx = 0f
+                                                chapterSwipeOffsetPx = 0f
+                                            },
+                                            onDragCancel = {
+                                                draggingChapterUid = null
+                                                chapterDragOffsetPx = 0f
+                                                chapterSwipeOffsetPx = 0f
+                                            },
+                                            onDrag = { change, dragAmount ->
+                                                change.consume()
+                                                if (kotlin.math.abs(dragAmount.x) > kotlin.math.abs(dragAmount.y)) {
+                                                    chapterSwipeOffsetPx += dragAmount.x
+                                                } else {
+                                                    chapterDragOffsetPx += dragAmount.y
+                                                    chapterSwipeOffsetPx = 0f
+                                                }
+                                                val threshold = 70.dp.toPx()
+                                                var guard = 0
+                                                while (chapterDragOffsetPx > threshold && guard < 10) {
+                                                    val cur = chapters.indexOfFirst { it.uid == ch.uid }
+                                                    if (cur in 0 until chapters.lastIndex) {
+                                                        val tmp = chapters[cur]
+                                                        chapters[cur] = chapters[cur + 1]
+                                                        chapters[cur + 1] = tmp
+                                                        chapterDragOffsetPx -= threshold
+                                                    } else break
+                                                    guard++
+                                                }
+                                                while (chapterDragOffsetPx < -threshold && guard < 20) {
+                                                    val cur = chapters.indexOfFirst { it.uid == ch.uid }
+                                                    if (cur > 0) {
+                                                        val tmp = chapters[cur]
+                                                        chapters[cur] = chapters[cur - 1]
+                                                        chapters[cur - 1] = tmp
+                                                        chapterDragOffsetPx += threshold
+                                                    } else break
+                                                    guard++
+                                                }
+                                            }
+                                        )
+                                    },
+                                contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move Chapter Up")
+                                Icon(
+                                    imageVector = Icons.Rounded.DragHandle,
+                                    contentDescription = "Drag to reorder chapter",
+                                    tint = if (draggingChapterUid == ch.uid) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.size(22.dp)
+                                )
                             }
-                            IconButton(
-                                onClick = {
-                                    if (idx < chapters.lastIndex) {
-                                        val targetIdx = idx + 1
-                                        val a = chapters[idx]
-                                        val b = chapters[targetIdx]
-                                        chapters[targetIdx] = a
-                                        chapters[idx] = b
-                                        onStatusChange("Moved chapter to #${targetIdx + 1}")
-                                        scope.launch {
-                                            listState.animateScrollToItem(chapterItemOffset + targetIdx)
+                            AppTooltip("Move chapter up") {
+                                IconButton(
+                                    onClick = {
+                                        val cur = chapters.indexOfFirst { it.uid == ch.uid }
+                                        if (cur > 0) {
+                                            val targetIdx = cur - 1
+                                            val a = chapters[cur]
+                                            val b = chapters[targetIdx]
+                                            chapters[targetIdx] = a
+                                            chapters[cur] = b
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onStatusChange("Moved chapter to #${targetIdx + 1}")
                                         }
-                                    }
-                                },
-                                enabled = idx < chapters.lastIndex && !isBusy
-                            ) {
-                                Icon(Icons.Rounded.ArrowDownward, contentDescription = "Move Chapter Down")
+                                    },
+                                    enabled = idx > 0 && !isBusy
+                                ) {
+                                    Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move Chapter Up")
+                                }
                             }
-                            IconButton(onClick = { chapters.removeAt(idx) }) {
-                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove chapter")
+                            AppTooltip("Move chapter down") {
+                                IconButton(
+                                    onClick = {
+                                        val cur = chapters.indexOfFirst { it.uid == ch.uid }
+                                        if (cur in 0 until chapters.lastIndex) {
+                                            val targetIdx = cur + 1
+                                            val a = chapters[cur]
+                                            val b = chapters[targetIdx]
+                                            chapters[targetIdx] = a
+                                            chapters[cur] = b
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onStatusChange("Moved chapter to #${targetIdx + 1}")
+                                        }
+                                    },
+                                    enabled = idx < chapters.lastIndex && !isBusy
+                                ) {
+                                    Icon(Icons.Rounded.ArrowDownward, contentDescription = "Move Chapter Down")
+                                }
+                            }
+                            AppTooltip("Delete chapter (asks to confirm)") {
+                                IconButton(onClick = { pendingDeleteChapterUid = ch.uid }) {
+                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove chapter")
+                                }
                             }
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(ch.startTime, { chapters[idx] = ch.copy(startTime = it) }, label = { Text("Start") }, modifier = Modifier.weight(1f), singleLine = true)
-                        OutlinedTextField(ch.endTime, { chapters[idx] = ch.copy(endTime = it) }, label = { Text("End") }, modifier = Modifier.weight(1f), singleLine = true)
+                        OutlinedTextField(ch.startTime, { chapters[idx] = ch.copy(startTime = it) }, label = { Text("Start") }, modifier = Modifier.weight(1f), trailingIcon = { if (ch.startTime.isNotEmpty()) IconButton(onClick = { chapters[idx] = ch.copy(startTime = "") }) { Icon(imageVector = Icons.Rounded.Clear, contentDescription = "Clear field") } }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next), keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }, onDone = { focusManager.clearFocus(); keyboardController?.hide() }))
+                        OutlinedTextField(ch.endTime, { chapters[idx] = ch.copy(endTime = it) }, label = { Text("End") }, modifier = Modifier.weight(1f), trailingIcon = { if (ch.endTime.isNotEmpty()) IconButton(onClick = { chapters[idx] = ch.copy(endTime = "") }) { Icon(imageVector = Icons.Rounded.Clear, contentDescription = "Clear field") } }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next), keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }, onDone = { focusManager.clearFocus(); keyboardController?.hide() }))
                     }
-                    OutlinedTextField(ch.title, { chapters[idx] = ch.copy(title = it) }, label = { Text("Chapter Title") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedTextField(ch.title, { chapters[idx] = ch.copy(title = it) }, label = { Text("Chapter Title") }, modifier = Modifier.fillMaxWidth(), trailingIcon = { if (ch.title.isNotEmpty()) IconButton(onClick = { chapters[idx] = ch.copy(title = "") }) { Icon(imageVector = Icons.Rounded.Clear, contentDescription = "Clear field") } }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next), keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }, onDone = { focusManager.clearFocus(); keyboardController?.hide() }))
                 }
             }
         }
