@@ -299,7 +299,7 @@ fun AttachmentsTab(
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Rounded.AttachFile, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Text("Thumbnails, Cover Art & Fonts", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text("Thumbnails, Cover Art & Fonts", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
                     }
                     Text(
                         "Add or remove cover art / album art for audio or video files, or attach fonts and files.",
@@ -307,15 +307,15 @@ fun AttachmentsTab(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        FilledTonalButton(onClick = onAddCoverArt) {
+                        FilledTonalButton(onClick = onAddCoverArt, modifier = Modifier.weight(1f)) {
                             Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Add Cover / Art")
+                            Text("Add Cover / Art", maxLines = 1, softWrap = false)
                         }
-                        OutlinedButton(onClick = onAddAttachment) {
+                        OutlinedButton(onClick = onAddAttachment, modifier = Modifier.weight(1f)) {
                             Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Add File")
+                            Text("Add File", maxLines = 1, softWrap = false)
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
