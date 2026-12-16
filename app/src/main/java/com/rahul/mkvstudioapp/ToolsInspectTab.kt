@@ -52,7 +52,7 @@ fun InspectConsoleTab(
     val activeFile = inputFiles.getOrNull(safeIdx)
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 10.dp),
+        modifier = Modifier.fillMaxSize().padding(horizontal = if (isCompactPhone()) 8.dp else 14.dp, vertical = if (isCompactPhone()) 6.dp else 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
@@ -65,7 +65,7 @@ fun InspectConsoleTab(
 
         item {
             GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(modifier = Modifier.padding(if (isCompactPhone()) 8.dp else 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (inputFiles.isEmpty()) {
                         Text(
                             "Load one or more files first.",
@@ -152,7 +152,7 @@ fun InspectConsoleTab(
 
         item {
             GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(modifier = Modifier.padding(if (isCompactPhone()) 8.dp else 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         "MORE INFO (${moreInfo.size})",
                         style = MaterialTheme.typography.labelMedium,
