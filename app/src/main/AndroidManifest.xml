@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Network access for the in-app update checker (GitHub releases) -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <!-- Fallback read permissions for Android 12 and older -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
