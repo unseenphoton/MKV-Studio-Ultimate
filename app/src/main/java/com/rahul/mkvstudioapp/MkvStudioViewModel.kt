@@ -51,6 +51,57 @@ class MkvStudioViewModel(app: Application) : AndroidViewModel(app) {
     var batchPercentText by mutableStateOf("0.00 %")
 
     var isBusy by mutableStateOf(false)
+
+    /**
+     * Bumped on every queue clear/remove. Async import jobs capture it
+     * at start and refuse to apply results after a clear -- this stops
+     * late scan callbacks resurrecting deleted files/tracks (a crash
+     * source: lists referencing cache files clear already deleted).
+     */
+    var queueGeneration by mutableIntStateOf(0)
+        private set
+
+    fun bumpQueueGeneration() {
+        queueGeneration++
+    }
+
+    fun isQueueGenerationCurrent(gen: Int): Boolean = gen == queueGeneration
+
+    /** Bounds-checked track update by position (safe during recomposition races). */
+    fun updateTrackAt(index: Int, transform: (MediaTrack) -> MediaTrack) {
+        if (index in tracks.indices) {
+            tracks[index] = transform(tracks[index])
+        }
+    }
+
+    fun updateTrackByUid(uid: String, transform: (MediaTrack) -> MediaTrack) {
+        val idx = tracks.indexOfFirst { it.uid == uid }
+        if (idx >= 0) tracks[idx] = transform(tracks[idx])
+    }
+
+    fun updateChapterAt(index: Int, transform: (ChapterItem) -> ChapterItem) {
+        if (index in chapters.indices) {
+            chapters[index] = transform(chapters[index])
+        }
+    }
+
+    fun removeBatchAt(index: Int) {
+        if (isBusy) return
+        if (index in batchUris.indices) {
+            batchUris.removeAt(index)
+            bumpQueueGeneration()
+            persistRetainedState()
+        }
+    }
+
+    fun clearBatchQueue() {
+        if (isBusy) return
+        if (batchUris.isNotEmpty()) {
+            batchUris.clear()
+            bumpQueueGeneration()
+            persistRetainedState()
+        }
+    }
     var targetProgressFraction by mutableFloatStateOf(0f)
     var displayProgress by mutableFloatStateOf(0f)
     var isPercentMode by mutableStateOf(false)
@@ -71,7 +122,10 @@ class MkvStudioViewModel(app: Application) : AndroidViewModel(app) {
         )
         taskLogs.add(0, entry)
         if (taskLogs.size > 200) {
-            taskLogs.removeRange(200, taskLogs.size)
+            try {
+                taskLogs.removeRange(200, taskLogs.size)
+            } catch (_: Exception) {
+            }
         }
         if (autoExportLogs) {
             writeAutoLogFile()
@@ -100,9 +154,41 @@ class MkvStudioViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun buildFilteredLogsText(statusFilter: String, query: String): String {
+        val q = query.trim().lowercase(Locale.US)
+        val filtered = taskLogs.filter { e ->
+            val statusOk = when (statusFilter) {
+                "SUCCESS" -> e.success
+                "FAILED" -> !e.success
+                else -> true
+            }
+            if (!statusOk) return@filter false
+            if (q.isEmpty()) return@filter true
+            (e.taskName + " " + e.details + " " + e.timestamp)
+                .lowercase(Locale.US).contains(q)
+        }
+        if (filtered.isEmpty()) {
+            return if (taskLogs.isEmpty()) {
+                "No task logs recorded yet."
+            } else {
+                "No logs match the current filter."
+            }
+        }
+        return filtered.joinToString("\n\n----------------------------------------\n\n") { e ->
+            val status = if (e.success) "SUCCESS" else "FAILED"
+            "[${e.timestamp}] [$status] ${e.taskName}\n${e.details}"
+        }
+    }
+
     fun createExportableLogFile(context: Context): File {
         val out = File(context.cacheDir, "mkv_studio_logs_${System.currentTimeMillis()}.txt")
         out.writeText(buildFullLogsText())
+        return out
+    }
+
+    fun createFilteredLogFile(context: Context, statusFilter: String, query: String): File {
+        val out = File(context.cacheDir, "mkv_studio_logs_filtered_${System.currentTimeMillis()}.txt")
+        out.writeText(buildFilteredLogsText(statusFilter, query))
         return out
     }
 
@@ -253,6 +339,10 @@ class MkvStudioViewModel(app: Application) : AndroidViewModel(app) {
                                 cropX = t.optString("cropX", "0"),
                                 cropY = t.optString("cropY", "0"),
                                 targetCodec = t.optString("targetCodec", "copy"),
+                                sourceFrameRate = t.optString("sourceFrameRate", ""),
+                                frameRateMode = t.optString("frameRateMode", "Original"),
+                                sourceWidth = t.optInt("sourceWidth", 0),
+                                sourceHeight = t.optInt("sourceHeight", 0),
                                 isSelected = t.optBoolean("isSelected", true),
                                 isEnabled = t.optBoolean("isEnabled", true),
                                 isDefault = t.optBoolean("isDefault", false),
@@ -404,6 +494,10 @@ class MkvStudioViewModel(app: Application) : AndroidViewModel(app) {
                             put("cropX", t.cropX)
                             put("cropY", t.cropY)
                             put("targetCodec", t.targetCodec)
+                            put("sourceFrameRate", t.sourceFrameRate)
+                            put("frameRateMode", t.frameRateMode)
+                            put("sourceWidth", t.sourceWidth)
+                            put("sourceHeight", t.sourceHeight)
                             put("isSelected", t.isSelected)
                             put("isEnabled", t.isEnabled)
                             put("isDefault", t.isDefault)
@@ -433,19 +527,89 @@ class MkvStudioViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Removes one source file + all its tracks; renumbers the rest. */
+    fun removeSourceFile(fileIndexToRemove: Int) {
+        if (isBusy) return
+        bumpQueueGeneration()
+        val removed = inputFiles.firstOrNull { it.index == fileIndexToRemove }
+            ?: return
+        // Snapshot first; mutate from snapshots so concurrent reads see
+        // a consistent intermediate state.
+        val trackSnapshot = tracks.toList()
+        val removedTracks = trackSnapshot.filter { it.fileIndex == fileIndexToRemove }
+        removedTracks.forEach { tr -> tracks.remove(tr) }
+        inputFiles.remove(removed)
+        try { removed.cacheFile.delete() } catch (_: Exception) { }
+        // Contiguous renumber via an explicit remap (no indexOf chasing).
+        val remaining = inputFiles.toList().sortedBy { it.index }
+        val remap = mutableMapOf<Int, Int>()
+        remaining.forEachIndexed { newIdx, f -> remap[f.index] = newIdx }
+        remaining.forEach { f ->
+            val newIdx = remap[f.index] ?: f.index
+            if (f.index != newIdx) {
+                val pos = inputFiles.indexOfFirst { it.cacheFile == f.cacheFile }
+                if (pos >= 0) inputFiles[pos] = f.copy(index = newIdx)
+            }
+        }
+        val trackSnapshot2 = tracks.toList()
+        trackSnapshot2.forEach { tr ->
+            val ni = remap[tr.fileIndex]
+            if (ni != null && ni != tr.fileIndex) {
+                val pos = tracks.indexOfFirst { it.uid == tr.uid }
+                if (pos >= 0) tracks[pos] = tr.copy(fileIndex = ni)
+            }
+        }
+        statusMessage = "Removed ${removed.name} (${removedTracks.size} track(s))."
+        persistRetainedState()
+    }
+
+    fun removeTrackAt(trackIndex: Int) {
+        if (isBusy) return
+        if (trackIndex !in tracks.indices) return
+        val removed = tracks.removeAt(trackIndex)
+        statusMessage = "Removed track ${removed.codec} (${removed.type})."
+        persistRetainedState()
+    }
+
     fun clearAllSessionFiles() {
         if (isBusy) return
-        inputFiles.forEach { it.cacheFile.delete() }
-        attachments.forEach { it.file.delete() }
-        pendingSaveFile?.delete()
-        pendingSaveFile = null
-        inputFiles.clear()
-        tracks.clear()
-        attachments.clear()
-        chapters.clear()
-        moreInfo.clear()
-        metaFields = MetadataFields()
-        prefs.edit().remove("session_snapshot_v1").apply()
+        // Invalidate any in-flight import FIRST so its late callback
+        // becomes a no-op instead of resurrecting cleared entries.
+        bumpQueueGeneration()
+        val filesToDelete = try {
+            inputFiles.map { it.cacheFile } +
+                attachments.map { it.file } +
+                listOfNotNull(pendingSaveFile)
+        } catch (_: Exception) {
+            emptyList()
+        }
+        try {
+            // Clear from snapshots (iterator-safe under recomposition).
+            inputFiles.toList().forEach { inputFiles.remove(it) }
+            tracks.toList().forEach { tracks.remove(it) }
+            attachments.toList().forEach { attachments.remove(it) }
+            chapters.toList().forEach { chapters.remove(it) }
+            moreInfo.toList().forEach { moreInfo.remove(it) }
+            metaFields = MetadataFields()
+            pendingSaveFile = null
+            outputName = "output_muxed.mkv"
+            videoAspectRatio = "Keep"
+            displayWidth = ""
+            displayHeight = ""
+            videoRotation = "Keep"
+            stereoMode = "Keep"
+            wipeOldMetadata = false
+            keepChapters = true
+            stripOldAttachments = false
+        } catch (_: Exception) {
+        }
+        filesToDelete.forEach { f ->
+            try { f.delete() } catch (_: Exception) { }
+        }
+        try {
+            prefs.edit().remove("session_snapshot_v1").apply()
+        } catch (_: Exception) {
+        }
         statusMessage = "Cleared."
     }
 
