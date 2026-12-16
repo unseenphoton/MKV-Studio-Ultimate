@@ -812,7 +812,7 @@ fun ToolsSplitExtractTab(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = if (isCompactPhone()) 8.dp else 14.dp, vertical = if (isCompactPhone()) 6.dp else 10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         val validExports = quickDownloadsQueue.filter { it.file.exists() && it.file.length() > 0L }
@@ -821,7 +821,7 @@ fun ToolsSplitExtractTab(
                 val latestItem = validExports.last()
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
                     Column(
-                        modifier = Modifier.padding(14.dp),
+                        modifier = Modifier.padding(if (isCompactPhone()) 8.dp else 14.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
@@ -893,7 +893,7 @@ fun ToolsSplitExtractTab(
                     )
             ) {
                 Column(
-                    modifier = Modifier.padding(14.dp),
+                    modifier = Modifier.padding(if (isCompactPhone()) 8.dp else 14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(
@@ -1050,7 +1050,7 @@ fun ToolsSplitExtractTab(
                     )
             ) {
                 Column(
-                    modifier = Modifier.padding(14.dp),
+                    modifier = Modifier.padding(if (isCompactPhone()) 8.dp else 14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(
@@ -1385,7 +1385,7 @@ fun ToolsSplitExtractTab(
                     )
             ) {
                 Column(
-                    modifier = Modifier.padding(14.dp),
+                    modifier = Modifier.padding(if (isCompactPhone()) 8.dp else 14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(
