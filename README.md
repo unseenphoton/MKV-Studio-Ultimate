@@ -16,14 +16,20 @@
 [![Downloads](https://img.shields.io/github/downloads/unseenphoton/MKV-Studio-Ultimate/total?style=for-the-badge&color=00ACC1&label=APK%20Downloads)](https://github.com/unseenphoton/MKV-Studio-Ultimate/releases)
 [![Repo Size](https://img.shields.io/github/repo-size/unseenphoton/MKV-Studio-Ultimate?style=for-the-badge&color=5C6BC0)](https://github.com/unseenphoton/MKV-Studio-Ultimate)
 
-[⬇️ Download APK (`1.12.17`)](https://github.com/unseenphoton/MKV-Studio-Ultimate/releases) · [🐛 Report Issue](https://github.com/unseenphoton/MKV-Studio-Ultimate/issues) · [💡 Request Feature](https://github.com/unseenphoton/MKV-Studio-Ultimate/issues)
+[⬇️ Download APK (`1.20`)](https://github.com/unseenphoton/MKV-Studio-Ultimate/releases) · [🐛 Report Issue](https://github.com/unseenphoton/MKV-Studio-Ultimate/issues) · [💡 Request Feature](https://github.com/unseenphoton/MKV-Studio-Ultimate/issues)
 
 </div>
 
 ---
 
 
-### What'''s new in 1.12.17
+### What's new in 1.20 (stable, long-term)
+- **About section** (ⓘ top bar): logo, version & channel info, GitHub / Releases / Developer links, and a full **Features** showcase.
+- **In-app update checker**: opens with a GitHub latest-release check — a newer version shows a "New version available" card with a direct link.
+- **Phone portrait compact mode**: compact detection widened to real phones (<450 dp), ~15% density scaling (text stays readable), tighter paddings, slimmer 52 dp app bar. Tablet unchanged.
+- versionName **1.20** (code 198) — stable long-term update.
+
+### What's new in 1.12.17
 - Universal imports: standalone subtitles/audio and other files route to tracks or attachments automatically; nothing is silently dropped.
 - Standalone SRT is repaired on import (BOM/encoding/timestamps/cues) and stays SRT in MKV output; MP4 uses mov_text automatically.
 - No video re-encode unless the target codec is changed or crop/mirror is used; original frame rate is preserved on re-encodes.
@@ -56,7 +62,7 @@
 
 ## 📥 Installation (`arm64-v8a` Only)
 
-1. Open [**Releases**](https://github.com/unseenphoton/MKV-Studio-Ultimate/releases) and download **`MKV Studio_1.12.17`**
+1. Open [**Releases**](https://github.com/unseenphoton/MKV-Studio-Ultimate/releases) and download **`MKV Studio_1.20`**
 2. Allow **Install from unknown apps** when prompted by Android and install the app.
 3. Grant media/storage permissions when asked.
 
