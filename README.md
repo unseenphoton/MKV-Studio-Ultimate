@@ -16,27 +16,30 @@
 [![Downloads](https://img.shields.io/github/downloads/unseenphoton/MKV-Studio-Ultimate/total?style=for-the-badge&color=00ACC1&label=APK%20Downloads)](https://github.com/unseenphoton/MKV-Studio-Ultimate/releases)
 [![Repo Size](https://img.shields.io/github/repo-size/unseenphoton/MKV-Studio-Ultimate?style=for-the-badge&color=5C6BC0)](https://github.com/unseenphoton/MKV-Studio-Ultimate)
 
-[⬇️ Download APK (`1.20`)](https://github.com/unseenphoton/MKV-Studio-Ultimate/releases) · [🐛 Report Issue](https://github.com/unseenphoton/MKV-Studio-Ultimate/issues) · [💡 Request Feature](https://github.com/unseenphoton/MKV-Studio-Ultimate/issues)
+[⬇️ Download APK (`1.20.2701`)](https://github.com/unseenphoton/MKV-Studio-Ultimate/releases) · [🐛 Report Issue](https://github.com/unseenphoton/MKV-Studio-Ultimate/issues) · [💡 Request Feature](https://github.com/unseenphoton/MKV-Studio-Ultimate/issues)
 
 </div>
 
 ---
 
-
 ### What's new in 1.20.2701 (stable, long-term)
-- **About section** (ⓘ top bar): logo, version & channel info, GitHub / Releases / Developer links, and a full **Features** showcase.
+- **About section** (`ⓘ` top bar): logo, version & channel info, GitHub / Releases / Developer links, and a full **Features** showcase.
 - **In-app update checker**: opens with a GitHub latest-release check — a newer version shows a "New version available" card with a direct link.
-- **Phone portrait compact mode**: compact detection widened to real phones (<450 dp), ~15% density scaling (text stays readable), tighter paddings, slimmer 52 dp app bar. Tablet unchanged.
-- versionName **1.20** (code 198) — stable long-term update.
+- **Phone portrait compact mode**: compact detection widened to real phones (`<450 dp`), ~15% density scaling (text stays readable), tighter paddings, slimmer `52 dp` app bar. Tablet layout unchanged.
+- `versionName` **1.20.2701** (version code `198`) — stable long-term release.
 
-### What's new in 1.12.17
+<details>
+<summary><strong>📜 Previous Release Notes (1.12.17)</strong></summary>
+
 - Universal imports: standalone subtitles/audio and other files route to tracks or attachments automatically; nothing is silently dropped.
-- Standalone SRT is repaired on import (BOM/encoding/timestamps/cues) and stays SRT in MKV output; MP4 uses mov_text automatically.
+- Standalone SRT is repaired on import (BOM/encoding/timestamps/cues) and stays SRT in MKV output; MP4 uses `mov_text` automatically.
 - No video re-encode unless the target codec is changed or crop/mirror is used; original frame rate is preserved on re-encodes.
 - Website-style language picker with type-to-replace search, scrollable results, pinned/recent/common groups.
 - Drag-to-reorder tracks/chapters, swipe/handle delete with confirmation, per-file queue removal, and long-press icon tooltips.
 - Premium UI polish, optional Modern Glass style, random icon/wordmark splash, improved phone/tablet and landscape layouts.
 - Log search/filter, selectable logs, copy selected/all, and filtered export.
+
+</details>
 
 ## ✨ What You Can Do
 
@@ -62,7 +65,7 @@
 
 ## 📥 Installation (`arm64-v8a` Only)
 
-1. Open [**Releases**](https://github.com/unseenphoton/MKV-Studio-Ultimate/releases) and download **`MKV Studio_1.20`**
+1. Open [**Releases**](https://github.com/unseenphoton/MKV-Studio-Ultimate/releases) and download the **`1.20.2701`** APK (e.g., `MKV Studio_1.20.2701`).
 2. Allow **Install from unknown apps** when prompted by Android and install the app.
 3. Grant media/storage permissions when asked.
 
@@ -85,6 +88,7 @@ MKV-Studio-Ultimate/
 ├── MkvModels.kt
 ├── MkvCommands.kt
 ├── MkvProbes.kt
+├── AboutSheet.kt
 ├── Theme.kt
 ├── LanguageDropdown.kt
 ├── UriPermissions.kt
