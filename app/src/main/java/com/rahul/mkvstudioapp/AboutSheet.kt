@@ -31,32 +31,34 @@ import java.net.URL
 /** App identity constants used across About + update checks. */
 object AppInfo {
     const val NAME = "MKV Studio Ultimate"
-    const val VERSION = "1.20"
-    const val VERSION_CODE = 198
+    const val VERSION = "1.20.2701"
+    const val VERSION_CODE = 2701
     const val CHANNEL = "stable (long-term)"
     const val REPO = "unseenphoton/MKV-Studio-Ultimate"
     const val REPO_URL = "https://github.com/unseenphoton/MKV-Studio-Ultimate"
     const val RELEASES_URL = "$REPO_URL/releases"
+    const val LATEST_RELEASE_API = "https://api.github.com/repos/$REPO/releases/latest"
     const val DEVELOPER_URL = "https://github.com/unseenphoton"
 }
 
 /** Latest-release info fetched from GitHub. */
 data class LatestRelease(val tag: String = "", val url: String = AppInfo.RELEASES_URL, val error: String? = null)
 
-/** Parse "v1.20" / "1.20.1" into comparable int triple. */
+/** Parse "v1.20" / "1.20.2701" into comparable int list. */
 internal fun parseVersionTag(tag: String): IntArray {
     val clean = tag.trim().removePrefix("v").removePrefix("V")
     val parts = clean.split(".", "-", "+").mapNotNull { it.trim().takeWhile { c -> c.isDigit() }.toIntOrNull() }
     return intArrayOf(
         parts.getOrElse(0) { 0 },
         parts.getOrElse(1) { 0 },
-        parts.getOrElse(2) { 0 }
+        parts.getOrElse(2) { 0 },
+        parts.getOrElse(3) { 0 }
     )
 }
 
 internal fun isNewer(a: String, b: String): Boolean {
     val va = parseVersionTag(a); val vb = parseVersionTag(b)
-    for (i in 0..2) if (va[i] != vb[i]) return va[i] > vb[i]
+    for (i in 0..3) if (va[i] != vb[i]) return va[i] > vb[i]
     return false
 }
 
@@ -72,20 +74,30 @@ fun rememberUpdateCheck(currentVersion: String): Triple<LatestRelease?, Boolean,
             val result = withContext(Dispatchers.IO) {
                 var conn: HttpURLConnection? = null
                 try {
-                    conn = (URL("${AppInfo.REPO_URL}/releases/latest").openConnection() as HttpURLConnection).apply {
+                    conn = (URL(AppInfo.LATEST_RELEASE_API).openConnection() as HttpURLConnection).apply {
                         requestMethod = "GET"
+                        instanceFollowRedirects = true
                         connectTimeout = 8000
                         readTimeout = 8000
                         setRequestProperty("Accept", "application/vnd.github+json")
+                        setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
                         setRequestProperty("User-Agent", "${AppInfo.NAME}-Android")
                     }
-                    if (conn.responseCode != 200) return@withContext LatestRelease(error = "HTTP ${conn.responseCode}")
-                    val text = conn.inputStream.bufferedReader().use { it.readText() }
-                    val obj = JSONObject(text)
-                    LatestRelease(
-                        tag = obj.optString("tag_name", "").removePrefix("v"),
-                        url = obj.optString("html_url", AppInfo.RELEASES_URL)
-                    )
+                    when (val code = conn.responseCode) {
+                        200 -> {
+                            val text = conn.inputStream.bufferedReader().use { it.readText() }
+                            val obj = JSONObject(text)
+                            LatestRelease(
+                                tag = obj.optString("tag_name", "").removePrefix("v").removePrefix("V"),
+                                url = obj.optString("html_url", AppInfo.RELEASES_URL).ifBlank { AppInfo.RELEASES_URL }
+                            )
+                        }
+                        404 -> LatestRelease(
+                            tag = currentVersion,
+                            url = AppInfo.RELEASES_URL
+                        )
+                        else -> LatestRelease(error = "HTTP $code")
+                    }
                 } catch (t: Throwable) {
                     LatestRelease(error = t.message ?: "Network error")
                 } finally {

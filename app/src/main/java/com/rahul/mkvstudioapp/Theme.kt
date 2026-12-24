@@ -105,6 +105,10 @@ enum class AppAccent(val label: String, val hue: Float, val isCustom: Boolean = 
     SAND("Sand", 42f),
     COFFEE("Coffee", 24f),
     JADE("Jade", 146f),
+    OCEAN("Ocean", 200f),
+    LAVENDER("Lavender", 254f),
+    SUNSET("Sunset", 12f),
+    NEON_MINT("Neon Mint", 164f),
     CUSTOM("Custom", 214f, isCustom = true)
 }
 
@@ -445,36 +449,49 @@ fun GlassCard(
     val isAmoled = scheme.background == Color(0xFF000000) &&
         scheme.surfaceContainerLowest == Color(0xFF000000)
     val glass = LocalGlassStyle.current
+    val shape = MaterialTheme.shapes.large
     val borderModifier = if (isAmoled || glass) {
         modifier.border(
             width = if (glass) 1.dp else 1.dp,
-            color = if (glass) scheme.primary.copy(alpha = 0.28f) else scheme.outlineVariant,
-            shape = MaterialTheme.shapes.large
+            brush = if (glass) {
+                Brush.linearGradient(
+                    colors = listOf(
+                        scheme.primary.copy(alpha = 0.42f),
+                        scheme.outlineVariant.copy(alpha = 0.22f),
+                        scheme.tertiary.copy(alpha = 0.30f)
+                    )
+                )
+            } else {
+                Brush.linearGradient(
+                    colors = listOf(scheme.outlineVariant, scheme.outlineVariant)
+                )
+            },
+            shape = shape
         )
     } else {
         modifier
     }
     ElevatedCard(
         modifier = borderModifier,
-        shape = MaterialTheme.shapes.large,
+        shape = shape,
         colors = CardDefaults.elevatedCardColors(
-            containerColor = if (glass) scheme.surfaceContainer.copy(alpha = 0.62f) else scheme.surfaceContainer,
+            containerColor = if (glass) scheme.surfaceContainer.copy(alpha = 0.68f) else scheme.surfaceContainer,
             contentColor = scheme.onSurface
         ),
         elevation = CardDefaults.elevatedCardElevation(defaultElevation = if (isAmoled || glass) 0.dp else 2.dp)
     ) {
         if (glass) {
-            // Frosted sheen: faint top-down light gradient over content.
             Box(modifier = Modifier.fillMaxWidth()) {
                 Box(
                     modifier = Modifier
                         .matchParentSize()
                         .background(
-                            brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                            brush = Brush.linearGradient(
                                 colors = listOf(
-                                    scheme.primary.copy(alpha = 0.10f),
-                                    androidx.compose.ui.graphics.Color.Transparent,
-                                    scheme.surfaceContainer.copy(alpha = 0.06f)
+                                    Color.White.copy(alpha = 0.08f),
+                                    scheme.primary.copy(alpha = 0.09f),
+                                    Color.Transparent,
+                                    scheme.tertiary.copy(alpha = 0.05f)
                                 )
                             )
                         )
