@@ -16,20 +16,26 @@
 [![Downloads](https://img.shields.io/github/downloads/unseenphoton/MKV-Studio-Ultimate/total?style=for-the-badge&color=00ACC1&label=APK%20Downloads)](https://github.com/unseenphoton/MKV-Studio-Ultimate/releases)
 [![Repo Size](https://img.shields.io/github/repo-size/unseenphoton/MKV-Studio-Ultimate?style=for-the-badge&color=5C6BC0)](https://github.com/unseenphoton/MKV-Studio-Ultimate)
 
-[⬇️ Download APK (`1.20.2701`)](https://github.com/unseenphoton/MKV-Studio-Ultimate/releases) · [🐛 Report Issue](https://github.com/unseenphoton/MKV-Studio-Ultimate/issues) · [💡 Request Feature](https://github.com/unseenphoton/MKV-Studio-Ultimate/issues)
+<br/>
+
+[⬇️ **Download APK (`v1.20.2701`)**](https://github.com/unseenphoton/MKV-Studio-Ultimate/releases) · [✨ **What's New**](#-whats-new-in-v1202701) · [🐛 **Report Issue**](https://github.com/unseenphoton/MKV-Studio-Ultimate/issues) · [💡 **Request Feature**](https://github.com/unseenphoton/MKV-Studio-Ultimate/issues)
 
 </div>
 
 ---
 
-### What's new in 1.20.2701 (stable, long-term)
-- **About section** (`ⓘ` top bar): logo, version & channel info, GitHub / Releases / Developer links, and a full **Features** showcase.
-- **In-app update checker**: opens with a GitHub latest-release check — a newer version shows a "New version available" card with a direct link.
-- **Phone portrait compact mode**: compact detection widened to real phones (`<450 dp`), ~15% density scaling (text stays readable), tighter paddings, slimmer `52 dp` app bar. Tablet layout unchanged.
-- `versionName` **1.20.2701** (version code `198`) — stable long-term release.
+## ✨ What's New in `v1.20.2701`
+
+> **Stable Long-Term Release** · `versionName`: **`1.20.2701`** · `versionCode`: **`2701`**
+
+- 🔄 **Fixed In-App Update Checker** — Switched to the official GitHub Releases REST API (`api.github.com`) with 4-part version comparison (`1.20.2701`) and graceful `404` handling.
+- 🧊 **Enhanced Modern Glass UI** — Upgraded `GlassCard` with a diagonal frosted sheen gradient, refined translucency for better readability, and a crisp multi-stop accent hairline border.
+- 🎨 **4 New Curated Accent Themes** — Added **Ocean**, **Lavender**, **Sunset**, and **Neon Mint** alongside all existing presets, dynamic wallpaper colors, and custom HSV picker.
+- ℹ️ **About & Features Showcase** — Access logo, version & channel info, GitHub / Releases / Developer links, and the full feature list from the `ⓘ` button in the top bar.
+- 📱 **Compact Phone Portrait Mode** — Tuned density scaling and tighter `52 dp` top bar for real phones (`<450 dp`) while keeping the spacious tablet layout intact.
 
 <details>
-<summary><strong>📜 Previous Release Notes (1.12.17)</strong></summary>
+<summary><strong>📜 Previous Release Notes (v1.12.17)</strong></summary>
 
 - Universal imports: standalone subtitles/audio and other files route to tracks or attachments automatically; nothing is silently dropped.
 - Standalone SRT is repaired on import (BOM/encoding/timestamps/cues) and stays SRT in MKV output; MP4 uses `mov_text` automatically.
@@ -41,7 +47,9 @@
 
 </details>
 
-## ✨ What You Can Do
+---
+
+## 🚀 Feature Overview
 
 | Feature Area | Key Capabilities |
 | :--- | :--- |
@@ -65,7 +73,7 @@
 
 ## 📥 Installation (`arm64-v8a` Only)
 
-1. Open [**Releases**](https://github.com/unseenphoton/MKV-Studio-Ultimate/releases) and download the **`1.20.2701`** APK (e.g., `MKV Studio_1.20.2701`).
+1. Open [**Releases**](https://github.com/unseenphoton/MKV-Studio-Ultimate/releases) and download the **`v1.20.2701`** APK (e.g., `MKV Studio_1.20.2701.apk`).
 2. Allow **Install from unknown apps** when prompted by Android and install the app.
 3. Grant media/storage permissions when asked.
 
@@ -83,19 +91,31 @@ MKV-Studio-Ultimate/
 │   ├── mux.png
 │   ├── tools.png
 │   └── inspect.png
-├── MainActivity.kt
-├── MkvStudioViewModel.kt
-├── MkvModels.kt
-├── MkvCommands.kt
-├── MkvProbes.kt
-├── AboutSheet.kt
-├── Theme.kt
-├── LanguageDropdown.kt
-├── UriPermissions.kt
-├── MuxTab.kt
-├── MetaCreditsTab.kt
-├── MetaStreamCustomTab.kt
-├── BatchAttachTab.kt
-├── ChaptersTab.kt
-├── ToolsSplitExtractTab.kt
-└── ToolsInspectTab.kt
+└── app/src/main/java/com/rahul/mkvstudioapp/
+    ├── MainActivity.kt
+    ├── MkvStudioViewModel.kt
+    ├── MkvModels.kt
+    ├── MkvCommands.kt
+    ├── MkvProbes.kt
+    ├── AboutSheet.kt
+    ├── Theme.kt
+    ├── LanguageDropdown.kt
+    ├── UriPermissions.kt
+    ├── MuxTab.kt
+    ├── MetaCreditsTab.kt
+    ├── MetaStreamCustomTab.kt
+    ├── BatchAttachTab.kt
+    ├── ChaptersTab.kt
+    ├── ToolsSplitExtractTab.kt
+    └── ToolsInspectTab.kt
+```
+
+</details>
+
+---
+
+<div align="center">
+
+<sub>Built with Kotlin, Jetpack Compose & FFmpeg Kit · Maintained by <a href="https://github.com/unseenphoton">@unseenphoton</a></sub>
+
+</div>
