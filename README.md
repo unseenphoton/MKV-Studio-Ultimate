@@ -23,7 +23,7 @@
 ---
 
 
-### What's new in 1.20 (stable, long-term)
+### What's new in 1.20.2701 (stable, long-term)
 - **About section** (ⓘ top bar): logo, version & channel info, GitHub / Releases / Developer links, and a full **Features** showcase.
 - **In-app update checker**: opens with a GitHub latest-release check — a newer version shows a "New version available" card with a direct link.
 - **Phone portrait compact mode**: compact detection widened to real phones (<450 dp), ~15% density scaling (text stays readable), tighter paddings, slimmer 52 dp app bar. Tablet unchanged.
